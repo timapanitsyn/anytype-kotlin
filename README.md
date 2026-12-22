@@ -6,6 +6,11 @@ This is an unofficial personal fork of [Anytype for Android](https://github.com/
 
 The Discussions menu is being refined.
 
+## Data safety
+
+This fork is provided as is. Use it at your own risk and back up your data before testing. To the extent permitted by applicable law, the fork maintainer accepts no liability for data loss or corruption resulting from its use.
+
+
 ## License
 
 Anytype for Android is made available by Any Association under the [Any Source Available License 1.0](LICENSE.md).
