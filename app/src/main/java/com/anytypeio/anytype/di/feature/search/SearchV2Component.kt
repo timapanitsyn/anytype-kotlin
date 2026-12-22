@@ -85,6 +85,7 @@ interface SearchV2Dependencies : ComponentDependencies {
     fun spaceViews(): SpaceViewSubscriptionContainer
     fun participants(): ParticipantSubscriptionContainer
     fun chatsDetails(): ChatsDetailsSubscriptionContainer
+    fun chatEventChannel(): com.anytypeio.anytype.domain.chats.ChatEventChannel
     fun crossSpaceObjectTypes(): CrossSpaceObjectTypesContainer
     fun storeOfObjectTypes(): StoreOfObjectTypes
 }

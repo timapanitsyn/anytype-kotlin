@@ -36,6 +36,7 @@ import com.anytypeio.anytype.core_models.misc.OpenObjectNavigation
 import com.anytypeio.anytype.core_models.misc.navigation
 import com.anytypeio.anytype.domain.multiplayer.SpaceViewSubscriptionContainer
 import com.anytypeio.anytype.domain.search.SearchObjects
+import com.anytypeio.anytype.domain.search.findDiscussionParent
 import com.anytypeio.anytype.domain.page.CreateObjectByTypeAndTemplate
 import com.anytypeio.anytype.domain.spaces.GetLastOpenedSpace
 import com.anytypeio.anytype.domain.subscriptions.GlobalSubscriptionManager
@@ -336,7 +337,7 @@ class SplashViewModel(
         }
     }
 
-    fun onIntentTriggeredByChatPush(space: Id, chat: Id) {
+    fun onIntentTriggeredByChatPush(space: Id, chat: Id, message: Id? = null) {
         preferredSpaceIdHolder.set(space)
         viewModelScope.launch {
             spaceManager.set(space = space)
@@ -345,7 +346,9 @@ class SplashViewModel(
                     commandsChannel.send(
                         Command.NavigateToChat(
                             space = space,
-                            chat = chat
+                            chat = chat,
+                            discussionParent = searchObjects.findDiscussionParent(SpaceId(space), chat),
+                            message = message
                         )
                     )
                 }
@@ -593,7 +596,9 @@ class SplashViewModel(
         data class NavigateToChat(
             val space: Id,
             val chat: Id,
-            val deeplink: String? = null
+            val deeplink: String? = null,
+            val discussionParent: ObjectWrapper.Basic? = null,
+            val message: Id? = null
         ) : Command()
         data object NavigateToAuthStart : Command()
         data object CheckAppStartIntent : Command()

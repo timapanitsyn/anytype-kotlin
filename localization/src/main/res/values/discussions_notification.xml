@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discussion_target_unavailable">This comment is no longer available.</string>
+</resources>

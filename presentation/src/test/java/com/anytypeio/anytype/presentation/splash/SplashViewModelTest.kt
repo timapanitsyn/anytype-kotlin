@@ -5,6 +5,8 @@ import app.cash.turbine.test
 import com.anytypeio.anytype.CrashReporter
 import com.anytypeio.anytype.analytics.base.Analytics
 import com.anytypeio.anytype.core_models.Account
+import com.anytypeio.anytype.core_models.ObjectWrapper
+import com.anytypeio.anytype.core_models.Relations
 import com.anytypeio.anytype.core_models.StubConfig
 import com.anytypeio.anytype.core_models.StubSpaceView
 import com.anytypeio.anytype.core_models.exceptions.MigrationFailedException
@@ -24,6 +26,7 @@ import com.anytypeio.anytype.domain.config.UserSettingsRepository
 import com.anytypeio.anytype.domain.misc.LocaleProvider
 import com.anytypeio.anytype.domain.multiplayer.SpaceViewSubscriptionContainer
 import com.anytypeio.anytype.domain.page.CreateObjectByTypeAndTemplate
+import com.anytypeio.anytype.domain.search.SearchObjects
 import com.anytypeio.anytype.domain.spaces.GetLastOpenedSpace
 import com.anytypeio.anytype.domain.subscriptions.GlobalSubscriptionManager
 import com.anytypeio.anytype.domain.workspace.SpaceManager
@@ -112,6 +115,9 @@ class SplashViewModelTest {
     @Mock
     lateinit var setVaultSearchHighlightSeen: SetVaultSearchHighlightSeen
 
+    @Mock
+    lateinit var searchObjects: SearchObjects
+
     lateinit var vm: SplashViewModel
 
     private val defaultSpaceConfig = StubConfig()
@@ -125,6 +131,9 @@ class SplashViewModelTest {
         )
         stubSpaceManager()
         stubAnalyticSpaceHelperDelegate()
+        searchObjects.stub {
+            onBlocking { invoke(any()) } doReturn Either.Right(emptyList())
+        }
     }
 
     private fun initViewModel() {
@@ -146,7 +155,7 @@ class SplashViewModelTest {
             migration = migrationHelperDelegate,
             deepLinkResolver = mock(),
             pendingIntentStore = mock(),
-            searchObjects = mock(),
+            searchObjects = searchObjects,
             preferredSpaceIdHolder = mock(),
             setVaultSearchHighlightSeen = setVaultSearchHighlightSeen
         )
@@ -482,6 +491,45 @@ class SplashViewModelTest {
                     chat = pushChat
                 ),
                 actual = awaitItem()
+            )
+        }
+    }
+
+    @Test
+    fun `discussion push preserves parent page and target message`() = runTest {
+        val space = "push-space"
+        val discussion = "page-discussion"
+        val message = "comment-id"
+        val parent = ObjectWrapper.Basic(
+            mapOf(Relations.ID to "page-id", Relations.NAME to "Page title")
+        )
+
+        stubCheckAuthStatus(Resultat.Success(Pair(AuthStatus.AUTHORIZED, Account(id = "id"))))
+        stubLaunchWallet()
+        stubLaunchAccount()
+        stubGetLastOpenedObject()
+        getLastOpenedSpace.stub {
+            onBlocking { async(Unit) } doReturn Resultat.Success(null)
+        }
+        searchObjects.stub {
+            onBlocking { invoke(any()) } doReturn Either.Right(listOf(parent))
+        }
+        initViewModel()
+        spaceManager.stub {
+            onBlocking { set(space = space) } doReturn Result.success(defaultSpaceConfig)
+        }
+
+        vm.commands.test {
+            assertEquals(SplashViewModel.Command.CheckAppStartIntent, awaitItem())
+            vm.onIntentTriggeredByChatPush(space, discussion, message)
+            assertEquals(
+                SplashViewModel.Command.NavigateToChat(
+                    space = space,
+                    chat = discussion,
+                    discussionParent = parent,
+                    message = message
+                ),
+                awaitItem()
             )
         }
     }

@@ -60,6 +60,9 @@ import com.anytypeio.anytype.domain.objects.CrossSpaceObjectTypesContainer
 import com.anytypeio.anytype.domain.multiplayer.SpaceInviteResolver
 import com.anytypeio.anytype.domain.multiplayer.SpaceViewSubscriptionContainer
 import com.anytypeio.anytype.domain.notifications.SystemNotificationService
+import com.anytypeio.anytype.domain.search.SearchObjects
+import com.anytypeio.anytype.domain.search.findDiscussionParent
+import com.anytypeio.anytype.core_models.ObjectWrapper
 import com.anytypeio.anytype.domain.spaces.ResolveSpaceHomepage
 import com.anytypeio.anytype.domain.subscriptions.GlobalSubscriptionManager
 import com.anytypeio.anytype.domain.vault.SetSpacesIntroductionShown
@@ -133,7 +136,8 @@ class MainViewModel(
     private val resolveSpaceHomepage: ResolveSpaceHomepage,
     private val debugRunProfiler: DebugRunProfiler,
     private val preferredSpaceIdHolder: PreferredSpaceIdHolder,
-    private val remainingSpacesPreloader: RemainingSpacesPreloader
+    private val remainingSpacesPreloader: RemainingSpacesPreloader,
+    private val searchObjects: SearchObjects
 ) : ViewModel(),
     NotificationActionDelegate by notificationActionDelegate,
     DeepLinkToObjectDelegate by deepLinkToObjectDelegate {
@@ -983,7 +987,7 @@ class MainViewModel(
     private fun hasExplicitObjectHomepage(space: SpaceId): Boolean =
         SpaceHomepageResolver.shouldSkipWidgetInjection(spaceViews.get(space))
 
-    fun onOpenChatTriggeredByPush(chatId: String, spaceId: String) {
+    fun onOpenChatTriggeredByPush(chatId: String, spaceId: String, message: Id? = null) {
         Timber.d("onOpenChatTriggeredByPush: $chatId, $spaceId")
         viewModelScope.launch {
             if (spaceManager.get() != spaceId) {
@@ -995,7 +999,9 @@ class MainViewModel(
                                 space = spaceId,
                                 chat = chatId,
                                 triggeredByPush = true,
-                                openTargetDirectly = hasExplicitObjectHomepage(SpaceId(spaceId))
+                                openTargetDirectly = hasExplicitObjectHomepage(SpaceId(spaceId)),
+                                discussionParent = searchObjects.findDiscussionParent(SpaceId(spaceId), chatId),
+                                message = message
                             )
                         )
                     }.onFailure {
@@ -1011,7 +1017,9 @@ class MainViewModel(
                         space = spaceId,
                         chat = chatId,
                         triggeredByPush = true,
-                        openTargetDirectly = hasExplicitObjectHomepage(SpaceId(spaceId))
+                        openTargetDirectly = hasExplicitObjectHomepage(SpaceId(spaceId)),
+                        discussionParent = searchObjects.findDiscussionParent(SpaceId(spaceId), chatId),
+                        message = message
                     )
                 )
             }
@@ -1211,7 +1219,9 @@ class MainViewModel(
             val space: Id,
             val chat: Id,
             val triggeredByPush: Boolean = false,
-            val openTargetDirectly: Boolean = false
+            val openTargetDirectly: Boolean = false,
+            val discussionParent: ObjectWrapper.Basic? = null,
+            val message: Id? = null
         ) : Command()
 
         data class Navigate(val destination: OpenObjectNavigation) : Command()

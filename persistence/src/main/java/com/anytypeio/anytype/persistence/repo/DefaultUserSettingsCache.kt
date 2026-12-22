@@ -51,7 +51,8 @@ class DefaultUserSettingsCache(
     private val prefs: SharedPreferences,
     private val context: Context,
     private val appDefaultDateFormatProvider: AppDefaultDateFormatProvider,
-    private val osWidgetDataCleaner: OsWidgetDataCleaner = OsWidgetDataCleaner.NoOp
+    private val osWidgetDataCleaner: OsWidgetDataCleaner = OsWidgetDataCleaner.NoOp,
+    private val accountIdProvider: () -> Id? = { null }
 ) : UserSettingsCache {
 
     private val _compactModeFlow = MutableStateFlow(
@@ -667,11 +668,15 @@ class DefaultUserSettingsCache(
             }
     }
 
+    private fun sectionPreferenceKey(space: SpaceId): String =
+        accountIdProvider()?.takeIf { it.isNotBlank() }?.let { "$it:sections:${space.id}" } ?: space.id
+
     override suspend fun setCollapsedSectionIds(space: SpaceId, sectionIds: List<Id>) {
+        val key = sectionPreferenceKey(space)
         context.spacePrefsStore.updateData { existingPreferences ->
             val givenSpacePreference = existingPreferences
                 .preferences
-                .getOrDefault(key = space.id, defaultValue = SpacePreference())
+                .getOrDefault(key = key, defaultValue = existingPreferences.preferences[space.id] ?: SpacePreference())
 
             val updated = givenSpacePreference.copy(
                 collapsedSectionIds = sectionIds
@@ -679,18 +684,18 @@ class DefaultUserSettingsCache(
 
             val result = buildMap {
                 putAll(existingPreferences.preferences)
-                put(key = space.id, updated)
+                put(key = key, updated)
             }
             SpacePreferences(preferences = result)
         }
     }
 
     override fun getCollapsedSectionIds(space: SpaceId): Flow<List<Id>> {
+        val key = sectionPreferenceKey(space)
         return context.spacePrefsStore
             .data
             .map { preferences ->
-                preferences
-                    .preferences[space.id]
+                (preferences.preferences[key] ?: preferences.preferences[space.id])
                     ?.collapsedSectionIds
                     ?: emptyList()
             }.catch {
@@ -1079,11 +1084,11 @@ class DefaultUserSettingsCache(
     }
 
     override suspend fun getWidgetSections(space: SpaceId): WidgetSections {
+        val key = sectionPreferenceKey(space)
         return context.spacePrefsStore
             .data
             .map { preferences ->
-                preferences
-                    .preferences[space.id]
+                (preferences.preferences[key] ?: preferences.preferences[space.id])
                     ?.sectionSettings
                     ?.toDomain()
                     ?.withDefaults()   // DROID-4397: backfill section types added after
@@ -1095,10 +1100,11 @@ class DefaultUserSettingsCache(
     }
 
     override suspend fun setWidgetSections(space: SpaceId, sections: WidgetSections) {
+        val key = sectionPreferenceKey(space)
         context.spacePrefsStore.updateData { existingPreferences ->
             val givenSpacePreference = existingPreferences
                 .preferences
-                .getOrDefault(key = space.id, defaultValue = SpacePreference())
+                .getOrDefault(key = key, defaultValue = existingPreferences.preferences[space.id] ?: SpacePreference())
 
             val updated = givenSpacePreference.copy(
                 sectionSettings = sections.toProto()
@@ -1106,18 +1112,18 @@ class DefaultUserSettingsCache(
 
             val result = buildMap {
                 putAll(existingPreferences.preferences)
-                put(key = space.id, updated)
+                put(key = key, updated)
             }
             SpacePreferences(preferences = result)
         }
     }
 
     override fun observeWidgetSections(space: SpaceId): Flow<WidgetSections> {
+        val key = sectionPreferenceKey(space)
         return context.spacePrefsStore
             .data
             .map { preferences ->
-                preferences
-                    .preferences[space.id]
+                (preferences.preferences[key] ?: preferences.preferences[space.id])
                     ?.sectionSettings
                     ?.toDomain()
                     ?.withDefaults()   // DROID-4397: backfill section types added after

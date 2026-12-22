@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="section_discussions">Discussions</string>
+    <string name="reorder_sections_title">Reorder sections</string>
+    <string name="reorder_sections_description">Drag sections to change their order</string>
+    <string name="reorder_sections_move">Move section</string>
+</resources>

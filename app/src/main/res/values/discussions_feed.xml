@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discussions_feed_title">Discussions</string>
+    <string name="discussions_feed_back">Back</string>
+    <string name="discussions_feed_search">Search</string>
+    <string name="discussions_feed_filter">Filter</string>
+    <string name="discussions_feed_mark_all">Mark all as read</string>
+    <string name="discussions_feed_inbox">Inbox</string>
+    <string name="discussions_feed_sent">Sent</string>
+    <string name="discussions_feed_all">All</string>
+    <string name="discussions_feed_unread">Unread</string>
+    <string name="discussions_feed_all_incoming">All incoming</string>
+    <string name="discussions_feed_search_hint">Search discussions</string>
+    <string name="discussions_feed_close">Close</string>
+    <string name="discussions_feed_count">%1$d messages</string>
+    <string name="discussions_feed_empty">No messages found</string>
+    <string name="discussions_feed_untitled">Untitled</string>
+    <string name="discussions_feed_collapse">Show less</string>
+    <string name="discussions_feed_more">Show %1$d more</string>
+    <string name="discussions_feed_retry">Could not load all discussions. Tap to retry.</string>
+    <string name="discussions_feed_you">You</string>
+    <string name="discussions_feed_unknown">Unknown author</string>
+    <string name="discussions_feed_mark_read">Mark as read</string>
+    <string name="discussions_feed_mark_unread">Mark as unread</string>
+    <string name="discussions_feed_attachment">Attachment</string>
+    <string name="discussions_feed_reply">Reply</string>
+    <string name="discussions_feed_reply_hint">Write a reply…</string>
+    <string name="discussions_feed_send">Send</string>
+    <string name="discussions_feed_send_error">Could not send reply</string>
+    <string name="discussions_feed_navigation_error">Could not open discussion</string>
+</resources>

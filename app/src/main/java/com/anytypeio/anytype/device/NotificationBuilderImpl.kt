@@ -73,7 +73,8 @@ class NotificationBuilderImpl(
         val pending = createChatPendingIntent(
             context = context,
             chatId = message.chatId,
-            spaceId = spaceId
+            spaceId = spaceId,
+            messageId = message.msgId
         )
 
         // Format the notification body text (message preview)
@@ -361,7 +362,8 @@ class NotificationBuilderImpl(
     private fun createChatPendingIntent(
         context: Context,
         chatId: String,
-        spaceId: Id
+        spaceId: Id,
+        messageId: Id? = null
     ): PendingIntent {
         // 1) Build the intent that'll open your MainActivity in the right chat
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -369,10 +371,11 @@ class NotificationBuilderImpl(
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(Relations.CHAT_ID, chatId)
             putExtra(Relations.SPACE_ID, spaceId)
+            messageId?.let { putExtra(AnytypePushService.EXTRA_MESSAGE_ID, it) }
         }
 
-        // A unique PendingIntent per chat target.
-        val requestCode = (chatId + spaceId).hashCode().absoluteValue
+        // Distinct notification messages need distinct tap targets.
+        val requestCode = (chatId + spaceId + messageId.orEmpty()).hashCode().absoluteValue
 
         // 2) Wrap it in a one-shot immutable PendingIntent
         return PendingIntent.getActivity(

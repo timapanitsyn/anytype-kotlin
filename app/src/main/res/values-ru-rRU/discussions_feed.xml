@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="discussions_feed_title">Обсуждения</string>
+    <string name="discussions_feed_back">Назад</string>
+    <string name="discussions_feed_search">Поиск</string>
+    <string name="discussions_feed_filter">Фильтр</string>
+    <string name="discussions_feed_mark_all">Отметить все прочитанными</string>
+    <string name="discussions_feed_inbox">Входящие</string>
+    <string name="discussions_feed_sent">Отправленные</string>
+    <string name="discussions_feed_all">Все</string>
+    <string name="discussions_feed_unread">Непрочитанные</string>
+    <string name="discussions_feed_all_incoming">Все входящие</string>
+    <string name="discussions_feed_search_hint">Поиск по обсуждениям</string>
+    <string name="discussions_feed_close">Закрыть</string>
+    <string name="discussions_feed_count">%1$d сообщ.</string>
+    <string name="discussions_feed_empty">Нет сообщений</string>
+    <string name="discussions_feed_untitled">Без названия</string>
+    <string name="discussions_feed_collapse">Свернуть</string>
+    <string name="discussions_feed_more">Ещё %1$d сообщ.</string>
+    <string name="discussions_feed_retry">Не удалось загрузить все обсуждения. Повторить.</string>
+    <string name="discussions_feed_you">Вы</string>
+    <string name="discussions_feed_unknown">Неизвестный автор</string>
+    <string name="discussions_feed_mark_read">Отметить прочитанным</string>
+    <string name="discussions_feed_mark_unread">Отметить непрочитанным</string>
+    <string name="discussions_feed_attachment">Вложение</string>
+    <string name="discussions_feed_reply">Ответить</string>
+    <string name="discussions_feed_reply_hint">Написать ответ…</string>
+    <string name="discussions_feed_send">Отправить</string>
+    <string name="discussions_feed_send_error">Не удалось отправить ответ</string>
+    <string name="discussions_feed_navigation_error">Не удалось открыть обсуждение</string>
+</resources>

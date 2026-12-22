@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="section_discussions">Обсуждения</string>
+    <string name="reorder_sections_title">Упорядочить разделы</string>
+    <string name="reorder_sections_description">Перетащите разделы, чтобы изменить порядок</string>
+    <string name="reorder_sections_move">Переместить раздел</string>
+</resources>

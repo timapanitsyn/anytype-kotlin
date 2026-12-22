@@ -59,7 +59,7 @@ class ManageSectionsViewModel(
                                 type = config.id,
                                 isVisible = config.isVisible,
                                 order = config.order,
-                                canReorder = config.isUserConfigurable,
+                                canReorder = true,
                                 canToggle = config.isUserConfigurable
                             )
                         }
@@ -77,6 +77,7 @@ class ManageSectionsViewModel(
         val state = _uiState.value
         if (state !is ManageSectionsState.Content) return
 
+        if (state.sections.none { it.type == sectionType && it.canToggle }) return
         val updatedSections = state.sections.map { item ->
             if (item.type == sectionType) {
                 item.copy(isVisible = isVisible)

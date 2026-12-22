@@ -27,6 +27,7 @@ import com.anytypeio.anytype.domain.objects.CrossSpaceObjectTypesContainer
 import com.anytypeio.anytype.domain.multiplayer.SpaceInviteResolver
 import com.anytypeio.anytype.domain.multiplayer.SpaceViewSubscriptionContainer
 import com.anytypeio.anytype.domain.notifications.SystemNotificationService
+import com.anytypeio.anytype.domain.search.SearchObjects
 import com.anytypeio.anytype.domain.spaces.ResolveSpaceHomepage
 import com.anytypeio.anytype.domain.subscriptions.GlobalSubscriptionManager
 import com.anytypeio.anytype.domain.vault.SetSpacesIntroductionShown
@@ -74,7 +75,8 @@ class MainViewModelFactory @Inject constructor(
     private val resolveSpaceHomepage: ResolveSpaceHomepage,
     private val debugRunProfiler: DebugRunProfiler,
     private val preferredSpaceIdHolder: PreferredSpaceIdHolder,
-    private val remainingSpacesPreloader: RemainingSpacesPreloader
+    private val remainingSpacesPreloader: RemainingSpacesPreloader,
+    private val searchObjects: SearchObjects
     ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(
@@ -114,6 +116,7 @@ class MainViewModelFactory @Inject constructor(
         resolveSpaceHomepage = resolveSpaceHomepage,
         debugRunProfiler = debugRunProfiler,
         preferredSpaceIdHolder = preferredSpaceIdHolder,
-        remainingSpacesPreloader = remainingSpacesPreloader
+        remainingSpacesPreloader = remainingSpacesPreloader,
+        searchObjects = searchObjects
     ) as T
 }

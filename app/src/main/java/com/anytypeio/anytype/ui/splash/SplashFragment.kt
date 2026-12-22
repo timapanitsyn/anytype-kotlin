@@ -26,6 +26,7 @@ import com.anytypeio.anytype.databinding.FragmentSplashBinding
 import com.anytypeio.anytype.device.AnytypePushService
 import com.anytypeio.anytype.di.common.componentManager
 import com.anytypeio.anytype.other.DefaultDeepLinkResolver
+import com.anytypeio.anytype.navigation.navigateToPageDiscussion
 import com.anytypeio.anytype.presentation.splash.SplashViewModel
 import com.anytypeio.anytype.presentation.splash.SplashViewModelFactory
 import com.anytypeio.anytype.presentation.auth.account.MigrationHelperDelegate
@@ -158,14 +159,31 @@ class SplashFragment : BaseFragment<FragmentSplashBinding>(R.layout.fragment_spl
             }
 
             is SplashViewModel.Command.NavigateToChat -> {
-                nav.safeNavigateOrLog(
-                    id = R.id.chatScreen,
-                    args = ChatFragment.args(
-                        space = command.space,
-                        ctx = command.chat
-                    ),
-                    errorTag = "Chat Screen from Splash Screen",
-                )
+                val parent = command.discussionParent
+                if (parent != null) {
+                    nav.safeNavigateOrLog(
+                        id = R.id.actionOpenVaultFromSplash,
+                        args = VaultFragment.args(deeplink = null)
+                    )
+                    runCatching {
+                        nav.navigateToPageDiscussion(
+                            space = command.space,
+                            discussion = command.chat,
+                            parent = parent,
+                            startAtMessage = command.message
+                        )
+                    }.onFailure { Timber.e(it, "Error opening discussion from splash") }
+                } else {
+                    nav.safeNavigateOrLog(
+                        id = R.id.chatScreen,
+                        args = ChatFragment.args(
+                            space = command.space,
+                            ctx = command.chat,
+                            startAtMessage = command.message
+                        ),
+                        errorTag = "Chat Screen from Splash Screen",
+                    )
+                }
             }
 
             is SplashViewModel.Command.NavigateToVault -> {
@@ -304,7 +322,8 @@ class SplashFragment : BaseFragment<FragmentSplashBinding>(R.layout.fragment_spl
                         if (!chatId.isNullOrEmpty() && !spaceId.isNullOrEmpty()) {
                             vm.onIntentTriggeredByChatPush(
                                 space = spaceId,
-                                chat = chatId
+                                chat = chatId,
+                                message = intent.getStringExtra(AnytypePushService.EXTRA_MESSAGE_ID)
                             )
                         } else {
                             vm.onIntentActionNotFound()

@@ -1,5 +1,6 @@
 package com.anytypeio.anytype.feature_discussions.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,6 +118,7 @@ import com.anytypeio.anytype.feature_discussions.presentation.DiscussionView
 import com.anytypeio.anytype.feature_discussions.presentation.DiscussionViewModel
 import com.anytypeio.anytype.feature_discussions.presentation.DiscussionViewModel.MentionPanelState
 import timber.log.Timber
+import kotlinx.coroutines.delay
 
 @Composable
 fun DiscussionScreenWrapper(
@@ -124,10 +127,23 @@ fun DiscussionScreenWrapper(
 ) {
     val header = vm.header.collectAsStateWithLifecycle().value
     val messages = vm.messages.collectAsStateWithLifecycle().value
+    val isLoading = vm.isLoading.collectAsStateWithLifecycle().value
     val inputMode = vm.inputMode.collectAsStateWithLifecycle().value
     val mentionPanelState = vm.mentionPanelState.collectAsStateWithLifecycle().value
     val attachments = vm.commentAttachments.collectAsStateWithLifecycle().value
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+
+    LaunchedEffect(vm.startAtMessage, isLoading) {
+        val target = vm.startAtMessage
+        if (target != null && !isLoading && messages.none { it.matchesMessage(target) }) {
+            Toast.makeText(
+                context,
+                com.anytypeio.anytype.localization.R.string.discussion_target_unavailable,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     var inputText by remember { mutableStateOf(TextFieldValue("")) }
     var spans by remember { mutableStateOf<List<InputSpan>>(emptyList()) }
@@ -135,6 +151,7 @@ fun DiscussionScreenWrapper(
     DiscussionScreen(
         header = header,
         comments = messages,
+        startAtMessage = vm.startAtMessage,
         onBackClicked = onBackClicked,
         inputText = inputText,
         spans = spans,
@@ -276,7 +293,8 @@ fun DiscussionScreen(
     onClearAttachment: (CommentAttachment) -> Unit = {},
     onMentionClicked: (Id) -> Unit = {},
     onLinkClicked: (String) -> Unit = {},
-    onContentBlockClicked: (DiscussionView.ContentBlock) -> Unit = {}
+    onContentBlockClicked: (DiscussionView.ContentBlock) -> Unit = {},
+    startAtMessage: Id? = null
 ) {
     Column(
         modifier = Modifier
@@ -295,6 +313,7 @@ fun DiscussionScreen(
         ) {
             DiscussionCommentList(
                 comments = comments,
+                startAtMessage = startAtMessage,
                 modifier = Modifier.fillMaxSize(),
                 onReplyComment = onReplyComment,
                 onReplyToReply = onReplyToReply,
@@ -437,13 +456,26 @@ fun DiscussionCommentList(
     onToggleReaction: (Id, String) -> Unit = { _, _ -> },
     onMentionClicked: (Id) -> Unit = {},
     onLinkClicked: (String) -> Unit = {},
-    onContentBlockClicked: (DiscussionView.ContentBlock) -> Unit = {}
+    onContentBlockClicked: (DiscussionView.ContentBlock) -> Unit = {},
+    startAtMessage: Id? = null
 ) {
     val listState = rememberLazyListState()
+    var initialScrollDone by rememberSaveable(startAtMessage) { mutableStateOf(false) }
+    var highlightedMessageId by remember(startAtMessage) { mutableStateOf<Id?>(null) }
 
-    LaunchedEffect(comments.isNotEmpty()) {
-        if (comments.isNotEmpty()) {
-            listState.scrollToItem(comments.lastIndex)
+    LaunchedEffect(comments, startAtMessage) {
+        if (!initialScrollDone && comments.isNotEmpty()) {
+            val targetIndex = comments.indexOfFirst { it.matchesMessage(startAtMessage) }
+            listState.scrollToItem(if (targetIndex >= 0) targetIndex else comments.lastIndex)
+            initialScrollDone = true
+            if (targetIndex >= 0) highlightedMessageId = startAtMessage
+        }
+    }
+
+    LaunchedEffect(highlightedMessageId) {
+        if (highlightedMessageId != null) {
+            delay(500)
+            highlightedMessageId = null
         }
     }
 
@@ -475,6 +507,7 @@ fun DiscussionCommentList(
                 is DiscussionView.Comment -> {
                     DiscussionCommentItem(
                         comment = item,
+                        highlighted = item.id == highlightedMessageId,
                         onReply = { onReplyComment(item) },
                         onCopy = { onCopyText(item.content.msg) },
                         onDelete = { onDeleteComment(item.id) },
@@ -488,6 +521,7 @@ fun DiscussionCommentList(
                 is DiscussionView.Reply -> {
                     DiscussionReplyItem(
                         reply = item,
+                        highlighted = item.id == highlightedMessageId,
                         onReply = { onReplyToReply(item) },
                         onCopy = { onCopyText(item.content.msg) },
                         onDelete = { onDeleteComment(item.id) },
@@ -519,6 +553,12 @@ fun DiscussionCommentList(
     }
 }
 
+private fun DiscussionView.matchesMessage(messageId: Id?): Boolean = when (this) {
+    is DiscussionView.Comment -> id == messageId
+    is DiscussionView.Reply -> id == messageId
+    else -> false
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DiscussionCommentItem(
@@ -530,7 +570,8 @@ fun DiscussionCommentItem(
     onToggleReaction: (String) -> Unit = {},
     onMentionClicked: (Id) -> Unit = {},
     onLinkClicked: (String) -> Unit = {},
-    onContentBlockClicked: (DiscussionView.ContentBlock) -> Unit = {}
+    onContentBlockClicked: (DiscussionView.ContentBlock) -> Unit = {},
+    highlighted: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     var showDropdownMenu by remember { mutableStateOf(false) }
@@ -561,7 +602,7 @@ fun DiscussionCommentItem(
         }
     }
 
-    Box {
+    Box(modifier = Modifier.background(if (highlighted) colorResource(R.color.background_highlighted_light) else Color.Transparent)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -748,7 +789,8 @@ fun DiscussionReplyItem(
     onToggleReaction: (String) -> Unit = {},
     onMentionClicked: (Id) -> Unit = {},
     onLinkClicked: (String) -> Unit = {},
-    onContentBlockClicked: (DiscussionView.ContentBlock) -> Unit = {}
+    onContentBlockClicked: (DiscussionView.ContentBlock) -> Unit = {},
+    highlighted: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     var showDropdownMenu by remember { mutableStateOf(false) }
@@ -779,7 +821,7 @@ fun DiscussionReplyItem(
         }
     }
 
-    Box {
+    Box(modifier = Modifier.background(if (highlighted) colorResource(R.color.background_highlighted_light) else Color.Transparent)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

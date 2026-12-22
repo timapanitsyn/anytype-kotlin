@@ -30,6 +30,8 @@ import com.anytypeio.anytype.core_models.chats.NotificationState
 import com.anytypeio.anytype.core_models.Relations
 import com.anytypeio.anytype.core_models.Struct
 import com.anytypeio.anytype.core_models.UrlBuilder
+import com.anytypeio.anytype.core_models.WidgetSectionType
+import com.anytypeio.anytype.core_models.WidgetSections
 import com.anytypeio.anytype.core_models.WidgetLayout
 import com.anytypeio.anytype.core_models.WidgetSession
 import com.anytypeio.anytype.core_models.ext.EMPTY_STRING_VALUE
@@ -182,6 +184,7 @@ import com.anytypeio.anytype.presentation.widgets.collection.Subscription
 import com.anytypeio.anytype.presentation.widgets.parseActiveViews
 import com.anytypeio.anytype.presentation.widgets.source.BundledWidgetSourceView
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -213,6 +216,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
@@ -361,6 +365,60 @@ class HomeScreenViewModel(
             started = SharingStarted.Eagerly,
             initialValue = com.anytypeio.anytype.core_models.WidgetSections.default()
         )
+
+    private val _sectionReorderOrder = MutableStateFlow<List<WidgetSectionType>?>(null)
+    val sectionReorderOrder = _sectionReorderOrder.asStateFlow()
+    private var isSectionOrderSaving = false
+
+    fun onReorderSectionsClicked() {
+        _sectionReorderOrder.value = widgetSections.value.withDefaults().getVisibleSections()
+    }
+
+    fun onSectionReorderMove(from: WidgetSectionType, to: WidgetSectionType) {
+        if (isSectionOrderSaving) return
+        val order = _sectionReorderOrder.value?.toMutableList() ?: return
+        val fromIndex = order.indexOf(from)
+        val toIndex = order.indexOf(to)
+        if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return
+        order.removeAt(fromIndex)
+        order.add(toIndex, from)
+        _sectionReorderOrder.value = order
+    }
+
+    fun onSectionReorderDone() {
+        val order = _sectionReorderOrder.value ?: return
+        if (isSectionOrderSaving) return
+        isSectionOrderSaving = true
+        viewModelScope.launch {
+            try {
+                val current = userSettingsRepository.getWidgetSections(vmParams.spaceId)
+                    .withDefaults().sections.sortedBy { it.order }
+                val movable = order.filter { id -> current.any { it.id == id && it.isVisible } }
+                    .map { id -> current.first { it.id == id } }
+                    .iterator()
+                val reordered = current.mapIndexed { index, section ->
+                    val entry = if (section.isVisible && section.id in order && movable.hasNext()) {
+                        movable.next()
+                    } else section
+                    entry.copy(order = index)
+                }
+                userSettingsRepository.setWidgetSections(vmParams.spaceId, WidgetSections(reordered))
+                // The repository is authoritative; keep the draft until its new order arrives.
+                val expected = reordered.filter { it.isVisible }.map { it.id }
+                withTimeoutOrNull(1500L) {
+                    widgetSections.first { it.getVisibleSections() == expected }
+                }
+                _sectionReorderOrder.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Could not save section order")
+                sendToast("Could not save section order. Please try again.")
+            } finally {
+                isSectionOrderSaving = false
+            }
+        }
+    }
 
     // Separate StateFlows for different widget sections
     private val pinnedWidgets = MutableStateFlow<List<Widget>>(emptyList())
@@ -2840,6 +2898,10 @@ class HomeScreenViewModel(
     }
 
     fun onBackClicked() {
+        if (_sectionReorderOrder.value != null) {
+            if (!isSectionOrderSaving) _sectionReorderOrder.value = null
+            return
+        }
         proceedWithCloseOpenObjects()
         viewModelScope.launch {
             val currentSpaceView = _spaceViewState.value as? SpaceViewState.Success

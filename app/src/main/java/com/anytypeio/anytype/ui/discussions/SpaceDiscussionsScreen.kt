@@ -1,0 +1,327 @@
+package com.anytypeio.anytype.ui.discussions
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.CircularProgressIndicator
+import androidx.compose.material.Divider
+import androidx.compose.material.DropdownMenu
+import androidx.compose.material.DropdownMenuItem
+import androidx.compose.material.Icon
+import androidx.compose.material.IconButton
+import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import com.anytypeio.anytype.core_models.Block
+import com.anytypeio.anytype.core_models.chats.Chat
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.anytypeio.anytype.R
+import com.anytypeio.anytype.core_ui.views.BodyCalloutRegular
+import com.anytypeio.anytype.core_ui.views.Caption1Medium
+import com.anytypeio.anytype.core_ui.views.Caption1Regular
+import com.anytypeio.anytype.core_ui.views.HeadlineSubheading
+import com.anytypeio.anytype.core_ui.views.Title2
+import com.anytypeio.anytype.core_ui.widgets.ListWidgetObjectIcon
+import java.text.DateFormat
+import java.util.Date
+import com.anytypeio.anytype.core_ui.R as CoreR
+import com.anytypeio.anytype.feature_discussions.R as DiscussionR
+
+@Composable
+internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () -> Unit,
+    onSource: (DiscussionsEntry) -> Unit, onMessage: (DiscussionsEntry) -> Unit) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    var filterMenu by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val filtered = remember(state.entries, state.tab, state.unreadOnly, state.query, state.replyKey) { state.filtered }
+    val groups = remember(filtered) { filtered.groupBy { it.source.chat }.values.toList() }
+    Column(Modifier.fillMaxSize().background(colorResource(CoreR.color.background_primary)).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tool(CoreR.drawable.ic_back, stringResource(R.string.discussions_feed_back), onBack)
+            Text(stringResource(R.string.discussions_feed_title), style = HeadlineSubheading,
+                color = colorResource(CoreR.color.text_primary), modifier = Modifier.weight(1f))
+            Tool(R.drawable.ic_discussions_search, stringResource(R.string.discussions_feed_search), vm::toggleSearch, state.searching)
+            if (state.tab == DiscussionsTab.INBOX) {
+                Box {
+                    Tool(R.drawable.ic_discussions_filter, stringResource(R.string.discussions_feed_filter), { filterMenu = true }, state.unreadOnly)
+                    MaterialTheme(colors = MaterialTheme.colors.copy(surface = colorResource(CoreR.color.background_secondary))) {
+                        DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
+                            DropdownMenuItem(onClick = { vm.filter(true); filterMenu = false }) {
+                                FilterChoice(stringResource(R.string.discussions_feed_unread), state.unreadOnly)
+                            }
+                            DropdownMenuItem(onClick = { vm.filter(false); filterMenu = false }) {
+                                FilterChoice(stringResource(R.string.discussions_feed_all_incoming), !state.unreadOnly)
+                            }
+                        }
+                    }
+                }
+                IconButton(onClick = vm::markAll, enabled = !state.loading && !state.failed && state.unreadCount > 0) {
+                    Icon(painterResource(R.drawable.ic_discussions_double_check), stringResource(R.string.discussions_feed_mark_all),
+                        Modifier.size(24.dp), tint = colorResource(if (state.loading || state.failed || state.unreadCount == 0) CoreR.color.glyph_inactive else CoreR.color.text_primary))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(40.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            DiscussionsTab.entries.forEach { tab ->
+                val name = stringResource(when (tab) {
+                    DiscussionsTab.INBOX -> R.string.discussions_feed_inbox
+                    DiscussionsTab.SENT -> R.string.discussions_feed_sent
+                    DiscussionsTab.ALL -> R.string.discussions_feed_all
+                })
+                Text(if (tab == DiscussionsTab.INBOX && state.unreadCount > 0) "$name (${state.unreadCount})" else name,
+                    style = Title2, maxLines = 1,
+                    color = colorResource(if (tab == state.tab) CoreR.color.glyph_button else CoreR.color.glyph_active),
+                    modifier = Modifier.clickable { vm.tab(tab) }.padding(vertical = 10.dp))
+            }
+        }
+        if (state.searching) {
+            val focus = remember { FocusRequester() }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).height(40.dp)
+                .background(colorResource(CoreR.color.background_secondary), CircleShape).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_discussions_search), null, Modifier.size(18.dp), colorResource(CoreR.color.glyph_active))
+                Spacer(Modifier.width(8.dp))
+                BasicTextField(state.query, vm::query, modifier = Modifier.weight(1f).focusRequester(focus), singleLine = true,
+                    textStyle = BodyCalloutRegular.copy(color = colorResource(CoreR.color.text_primary)),
+                    cursorBrush = SolidColor(colorResource(CoreR.color.control_accent)), decorationBox = { field ->
+                        if (state.query.isEmpty()) Text(stringResource(R.string.discussions_feed_search_hint),
+                            style = BodyCalloutRegular, color = colorResource(CoreR.color.text_secondary))
+                        field()
+                    })
+                Icon(painterResource(R.drawable.ic_discussions_close), stringResource(R.string.discussions_feed_close),
+                    Modifier.size(20.dp).clickable { vm.query("") }, colorResource(CoreR.color.glyph_active))
+            }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (state.tab == DiscussionsTab.INBOX) {
+                Row(Modifier.clickable { filterMenu = true }.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(if (state.unreadOnly) R.string.discussions_feed_unread else R.string.discussions_feed_all_incoming),
+                        style = Caption1Medium, color = colorResource(CoreR.color.text_primary))
+                    Icon(painterResource(R.drawable.ic_discussions_down), null, Modifier.size(16.dp), colorResource(CoreR.color.text_secondary))
+                }
+            } else Spacer(Modifier.weight(1f))
+            Text(stringResource(R.string.discussions_feed_count, filtered.size), style = Caption1Regular,
+                color = colorResource(CoreR.color.text_secondary))
+        }
+        if (groups.isEmpty() && !state.loading && !state.failed) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.discussions_feed_empty), style = BodyCalloutRegular, color = colorResource(CoreR.color.text_secondary))
+            }
+        } else {
+            LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
+                groups.forEach { entries ->
+                    val entry = entries.first()
+                    val chat = entry.source.chat
+                    val expanded = chat in state.expanded || state.query.isNotBlank()
+                    item(key = "source:$chat") {
+                        Column {
+                            Row(Modifier.fillMaxWidth().height(44.dp).clickable { onSource(entry) }.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                ListWidgetObjectIcon(icon = entry.source.icon, modifier = Modifier.size(20.dp), iconSize = 20.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(HighlightedText(entry.source.owner.name.orEmpty().ifEmpty { stringResource(R.string.discussions_feed_untitled) }, state.query),
+                                    style = Title2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                                    color = colorResource(CoreR.color.text_primary))
+                                Icon(painterResource(R.drawable.ic_discussions_chevron), null, modifier = Modifier.size(18.dp),
+                                    tint = colorResource(CoreR.color.glyph_active))
+                            }
+                            Divider(color = colorResource(CoreR.color.shape_tertiary))
+                        }
+                    }
+                    val visible = if (expanded) entries else entries.take(1)
+                    items(visible, key = { "message:${it.key}" }) { message ->
+                        Column {
+                            DiscussionFeedEntry(message, state, vm, onMessage)
+                            Divider(color = colorResource(CoreR.color.shape_tertiary))
+                        }
+                    }
+                    item(key = "footer:$chat") {
+                        Column {
+                            if (entries.size > 1 && state.query.isBlank()) {
+                                Row(Modifier.fillMaxWidth().height(37.dp).clickable { vm.expand(chat) },
+                                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (expanded) stringResource(R.string.discussions_feed_collapse) else
+                                        stringResource(R.string.discussions_feed_more, entries.size - 1), style = Caption1Regular,
+                                        color = colorResource(CoreR.color.text_secondary))
+                                    Icon(painterResource(if (expanded) R.drawable.ic_discussions_up else R.drawable.ic_discussions_down),
+                                        null, Modifier.size(16.dp), colorResource(CoreR.color.glyph_active))
+                                }
+                            }
+                            Divider(color = colorResource(CoreR.color.shape_secondary), modifier = Modifier.padding(vertical = 12.dp))
+                        }
+                    }
+                }
+                if (state.loading) item { Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(24.dp), color = colorResource(CoreR.color.control_accent), strokeWidth = 2.dp)
+                } }
+                if (state.failed) item { Text(stringResource(R.string.discussions_feed_retry), style = BodyCalloutRegular,
+                    color = colorResource(CoreR.color.control_accent), modifier = Modifier.fillMaxWidth().clickable { vm.refresh() }.padding(16.dp)) }
+            }
+        }
+        if (state.sendFailed) Text(stringResource(R.string.discussions_feed_send_error), style = Caption1Regular,
+            color = colorResource(CoreR.color.text_secondary), modifier = Modifier.padding(12.dp))
+    }
+}
+
+@Composable
+private fun DiscussionFeedEntry(entry: DiscussionsEntry, state: DiscussionsState, vm: SpaceDiscussionsViewModel,
+    onMessage: (DiscussionsEntry) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp, start = 10.dp, end = 10.dp)) {
+        ListWidgetObjectIcon(icon = entry.avatar, modifier = Modifier.size(30.dp), iconSize = 30.dp)
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val author = if (entry.mine) stringResource(R.string.discussions_feed_you) else entry.author.ifEmpty { stringResource(R.string.discussions_feed_unknown) }
+                Text(HighlightedText(author, state.query), style = Caption1Medium, color = colorResource(CoreR.color.text_primary), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(remember(entry.message.createdAt) { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                    .format(Date(entry.message.createdAt * 1000)) }, style = Caption1Regular, color = colorResource(CoreR.color.text_secondary))
+                if (entry.incoming) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(painterResource(if (entry.unread) R.drawable.ic_discussions_unread else R.drawable.ic_discussions_check),
+                        stringResource(if (entry.unread) R.string.discussions_feed_mark_read else R.string.discussions_feed_mark_unread),
+                        Modifier.size(24.dp).clickable { vm.mark(entry, !entry.unread) }, tint = colorResource(
+                            if (entry.unread) CoreR.color.control_accent else CoreR.color.glyph_active))
+                }
+            }
+            entry.quoted?.let { Text(it, style = Caption1Regular, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = colorResource(CoreR.color.text_secondary), modifier = Modifier.padding(top = 3.dp).clickable { onMessage(entry) }) }
+            val body = entry.text.ifBlank { entry.attachmentNames.filter(String::isNotBlank).joinToString().ifBlank {
+                stringResource(R.string.discussions_feed_attachment) } }
+            Text(HighlightedText(body, state.query, if (entry.text.isBlank()) emptyList() else mentionRanges(entry.message)), style = BodyCalloutRegular,
+                color = colorResource(CoreR.color.text_primary), modifier = Modifier.fillMaxWidth().clickable { onMessage(entry) }.padding(vertical = 4.dp))
+            if (entry.text.isNotBlank() && entry.attachmentNames.isNotEmpty()) Text(
+                HighlightedText(entry.attachmentNames.filter(String::isNotBlank).joinToString().ifBlank { stringResource(R.string.discussions_feed_attachment) }, state.query),
+                style = Caption1Regular, color = colorResource(CoreR.color.text_secondary), modifier = Modifier.clickable { onMessage(entry) })
+            if (state.canReply) Box(Modifier.fillMaxWidth().padding(top = 5.dp).height(38.dp), contentAlignment = Alignment.CenterStart) {
+                if (state.replyKey == entry.key) QuickReply(state, vm) else Text(stringResource(R.string.discussions_feed_reply),
+                    style = Caption1Regular, color = colorResource(CoreR.color.text_secondary), modifier = Modifier.height(28.dp)
+                        .background(colorResource(CoreR.color.background_secondary), CircleShape).clickable { vm.reply(entry) }
+                        .padding(horizontal = 12.dp, vertical = 5.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickReply(state: DiscussionsState, vm: SpaceDiscussionsViewModel) {
+    val focus = remember { FocusRequester() }
+    Row(Modifier.fillMaxWidth().height(38.dp).border(1.dp, colorResource(CoreR.color.shape_primary), CircleShape)
+        .padding(start = 12.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(state.draft, vm::draft, modifier = Modifier.weight(1f).focusRequester(focus),
+            singleLine = true, enabled = !state.sending, textStyle = Caption1Regular.copy(color = colorResource(CoreR.color.text_primary)),
+            cursorBrush = SolidColor(colorResource(CoreR.color.control_accent)), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { vm.send() }), decorationBox = { field ->
+                if (state.draft.isEmpty()) Text(stringResource(R.string.discussions_feed_reply_hint), style = Caption1Regular,
+                    color = colorResource(CoreR.color.text_secondary))
+                field()
+            })
+        Icon(painterResource(R.drawable.ic_discussions_close), stringResource(R.string.discussions_feed_close),
+            Modifier.size(28.dp).clickable(enabled = !state.sending) { vm.cancelReply() }.padding(5.dp), colorResource(CoreR.color.glyph_active))
+        Image(painterResource(DiscussionR.drawable.ic_send_message), stringResource(R.string.discussions_feed_send),
+            Modifier.size(32.dp).clickable(enabled = state.draft.isNotBlank() && !state.sending) { vm.send() })
+    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+}
+
+private fun mentionRanges(message: Chat.Message): List<IntRange> {
+    val content = message.content
+    if (!content?.text.isNullOrBlank()) return content?.marks.orEmpty()
+        .filter { it.type == Block.Content.Text.Mark.Type.MENTION }.map { it.range }
+    var offset = 0
+    return buildList {
+        message.blocks.filterIsInstance<Chat.Message.MessageBlock.Text>().forEach { block ->
+            addAll(block.marks.filter { it.type == Block.Content.Text.Mark.Type.MENTION }.map {
+                (it.range.first + offset)..(it.range.last + offset)
+            })
+            offset += block.text.length + 1
+        }
+    }
+}
+
+@Composable
+private fun HighlightedText(text: String, query: String, mentions: List<IntRange> = emptyList()): AnnotatedString {
+    val accent = colorResource(CoreR.color.control_accent)
+    val highlight = colorResource(CoreR.color.palette_light_ice)
+    return remember(text, query, mentions, accent, highlight) {
+        buildAnnotatedString {
+            append(text)
+            mentions.forEach { range ->
+                val start = range.first.coerceIn(0, text.length)
+                val end = range.last.coerceIn(start, text.length)
+                if (end > start) addStyle(SpanStyle(color = accent), start, end)
+            }
+            val needle = query.trim()
+            if (needle.isNotEmpty()) {
+                var index = text.indexOf(needle, ignoreCase = true)
+                while (index >= 0) {
+                    val end = index + needle.length
+                    addStyle(SpanStyle(background = highlight), index, end)
+                    index = text.indexOf(needle, startIndex = end, ignoreCase = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterChoice(label: String, selected: Boolean) {
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        if (selected) Icon(painterResource(R.drawable.ic_discussions_check), null,
+            Modifier.size(20.dp), colorResource(CoreR.color.control_accent))
+    }
+    Spacer(Modifier.width(8.dp))
+    Text(label, style = BodyCalloutRegular, color = colorResource(CoreR.color.text_primary))
+}
+
+@Composable
+private fun Tool(icon: Int, label: String, onClick: () -> Unit, active: Boolean = false) {
+    IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
+        Icon(painterResource(icon), label, Modifier.size(22.dp), colorResource(if (active) CoreR.color.control_accent else CoreR.color.text_primary))
+    }
+}

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -216,7 +217,7 @@ private fun ReorderableScope.DraggableSectionListItem(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Image(
+            if (section.canToggle) Image(
                 painter = painterResource(
                     id = if (section.isVisible) {
                         com.anytypeio.anytype.core_ui.R.drawable.ic_checkbox_checked
@@ -226,7 +227,7 @@ private fun ReorderableScope.DraggableSectionListItem(
                 ),
                 contentDescription = null,
                 modifier = Modifier.size(24.dp)
-            )
+            ) else Spacer(Modifier.size(24.dp))
 
             Text(
                 text = getSectionTitle(section.type),
@@ -262,6 +263,7 @@ private fun getSectionTitle(type: WidgetSectionType): String {
         WidgetSectionType.PINNED -> stringResource(LocalizationR.string.section_pinned)
         WidgetSectionType.OBJECTS -> stringResource(LocalizationR.string.section_objects)
         WidgetSectionType.RECENTLY_EDITED -> stringResource(LocalizationR.string.section_recently_edited)
+        WidgetSectionType.DISCUSSIONS -> stringResource(LocalizationR.string.section_discussions)
         WidgetSectionType.BIN -> stringResource(LocalizationR.string.section_bin)
     }
 }

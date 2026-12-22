@@ -47,6 +47,7 @@ class DiscussionFragment : Fragment() {
     val ctx get() = arg<Id>(CTX_KEY)
     private val space get() = arg<Id>(SPACE_KEY)
     private val startAtMessage get() = argOrNull<Id>(START_AT_MESSAGE_KEY)
+    private val parentTitle get() = argOrNull<String>(PARENT_TITLE_KEY)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         injectDependencies()
@@ -225,7 +226,8 @@ class DiscussionFragment : Fragment() {
         val params = DiscussionViewModel.Params(
             ctx = ctx,
             space = SpaceId(space),
-            startAtMessage = startAtMessage
+            startAtMessage = startAtMessage,
+            parentTitle = parentTitle
         )
         // The keyed holder ignores params on a cache hit — a discussion
         // already on the back stack would silently drop startAtMessage.
@@ -250,15 +252,18 @@ class DiscussionFragment : Fragment() {
         private const val CTX_KEY = "arg.discussion.ctx"
         private const val SPACE_KEY = "arg.discussion.space"
         private const val START_AT_MESSAGE_KEY = "arg.discussion.start-at-message"
+        private const val PARENT_TITLE_KEY = "arg.discussion.parent-title"
 
         fun args(
             ctx: Id,
             space: Id,
-            startAtMessage: Id? = null
+            startAtMessage: Id? = null,
+            parentTitle: String? = null
         ) = bundleOf(
             CTX_KEY to ctx,
             SPACE_KEY to space,
-            START_AT_MESSAGE_KEY to startAtMessage
+            START_AT_MESSAGE_KEY to startAtMessage,
+            PARENT_TITLE_KEY to parentTitle
         )
     }
 }

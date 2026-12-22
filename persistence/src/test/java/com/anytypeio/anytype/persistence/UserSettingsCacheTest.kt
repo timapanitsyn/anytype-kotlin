@@ -8,6 +8,8 @@ import com.anytypeio.anytype.core_models.DEFAULT_RELATIVE_DATES
 import com.anytypeio.anytype.core_models.FileDownloadLimit
 import com.anytypeio.anytype.core_models.GlobalSearchHistory
 import com.anytypeio.anytype.core_models.Wallpaper
+import com.anytypeio.anytype.core_models.WidgetSectionType
+import com.anytypeio.anytype.core_models.WidgetSections
 import com.anytypeio.anytype.core_models.primitives.SpaceId
 import com.anytypeio.anytype.core_models.primitives.TypeId
 import com.anytypeio.anytype.core_models.settings.VaultSettings
@@ -49,6 +51,46 @@ class UserSettingsCacheTest {
     @Before
     fun setUp() {
         MockitoAnnotations.openMocks(this)
+    }
+
+    @Test
+    fun `section order and collapse state are separate for accounts sharing a space`() = runTest {
+        var accountId: String? = null
+        val cache = DefaultUserSettingsCache(
+            prefs = defaultPrefs,
+            context = ApplicationProvider.getApplicationContext(),
+            appDefaultDateFormatProvider = dateFormatProvider,
+            accountIdProvider = { accountId }
+        )
+        val space = SpaceId("shared-section-order")
+        val default = WidgetSections.default()
+        cache.setWidgetSections(space, default)
+        cache.setCollapsedSectionIds(space, listOf("legacy"))
+
+        accountId = "account-one"
+        val reversed = WidgetSections(default.sections.reversed().mapIndexed { index, section ->
+            section.copy(order = index)
+        })
+        assertEquals(default.getVisibleSections(), cache.getWidgetSections(space).getVisibleSections())
+        assertEquals(listOf("legacy"), cache.getCollapsedSectionIds(space).first())
+        cache.setWidgetSections(space, reversed)
+        cache.setCollapsedSectionIds(space, listOf("mine"))
+
+        accountId = "account-two"
+        assertEquals(default.getVisibleSections(), cache.getWidgetSections(space).getVisibleSections())
+        assertEquals(listOf("legacy"), cache.getCollapsedSectionIds(space).first())
+        cache.setCollapsedSectionIds(space, emptyList())
+        val hidden = WidgetSections(default.sections.map { section ->
+            if (section.id == WidgetSectionType.DISCUSSIONS) section.copy(isVisible = false) else section
+        })
+        cache.setWidgetSections(space, hidden)
+
+        accountId = "account-one"
+        assertEquals(reversed.getVisibleSections(), cache.observeWidgetSections(space).first().getVisibleSections())
+        assertEquals(listOf("mine"), cache.getCollapsedSectionIds(space).first())
+        accountId = "account-two"
+        assertEquals(hidden.getVisibleSections(), cache.getWidgetSections(space).getVisibleSections())
+        assertEquals(emptyList(), cache.getCollapsedSectionIds(space).first())
     }
 
     @Test

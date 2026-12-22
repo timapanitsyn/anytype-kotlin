@@ -14,6 +14,7 @@ import com.anytypeio.anytype.domain.media.UploadFile
 import com.anytypeio.anytype.domain.multiplayer.ActiveSpaceMemberSubscriptionContainer
 import com.anytypeio.anytype.domain.objects.StoreOfObjectTypes
 import com.anytypeio.anytype.domain.primitives.FieldParser
+import com.anytypeio.anytype.domain.search.SearchObjects
 import com.anytypeio.anytype.presentation.util.CopyFileToCacheDirectory
 import javax.inject.Inject
 
@@ -34,7 +35,8 @@ class DiscussionViewModelFactory @Inject constructor(
     private val uploadFile: UploadFile,
     private val preloadFile: PreloadFile,
     private val copyFileToCacheDirectory: CopyFileToCacheDirectory,
-    private val context: Context
+    private val context: Context,
+    private val searchObjects: SearchObjects
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T = DiscussionViewModel(
@@ -54,6 +56,7 @@ class DiscussionViewModelFactory @Inject constructor(
         uploadFile = uploadFile,
         preloadFile = preloadFile,
         copyFileToCacheDirectory = copyFileToCacheDirectory,
-        contentResolver = context.contentResolver
+        contentResolver = context.contentResolver,
+        searchObjects = searchObjects
     ) as T
 }

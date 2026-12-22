@@ -1,6 +1,12 @@
 package com.anytypeio.anytype.ui.home
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.Text
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -24,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -35,6 +42,12 @@ import com.anytypeio.anytype.core_models.WidgetSectionType
 import com.anytypeio.anytype.core_ui.common.ReorderHapticFeedbackType
 import com.anytypeio.anytype.core_ui.common.rememberReorderHapticFeedback
 import com.anytypeio.anytype.core_ui.widgets.CircularFabButton
+import com.anytypeio.anytype.core_ui.views.Title2
+import com.anytypeio.anytype.core_ui.views.BodySemiBold
+import com.anytypeio.anytype.core_ui.views.Caption1Regular
+import com.anytypeio.anytype.ui.widgets.types.DiscussionsWidgetCard
+import com.anytypeio.anytype.localization.R as Loc
+import com.anytypeio.anytype.core_ui.R as CoreR
 import com.anytypeio.anytype.presentation.home.HomeScreenViewModel
 import com.anytypeio.anytype.presentation.home.InteractionMode
 import com.anytypeio.anytype.presentation.navigation.NavPanelState
@@ -61,6 +74,8 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 @Composable
 fun WidgetsScreen(
     viewModel: HomeScreenViewModel,
+    onDiscussionsClicked: () -> Unit = {},
+    discussionsUnreadCount: Int = 0,
     fabSize: Dp = dimensionResource(com.anytypeio.anytype.core_ui.R.dimen.nav_fab_button_size),
     topContentPadding: Dp =
         WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
@@ -91,6 +106,8 @@ fun WidgetsScreen(
     val showInviteMembersWidget = viewModel.showInviteMembersWidget.collectAsState().value
     val collapsedSections = viewModel.collapsedSections.collectAsState().value
     val sectionConfig = viewModel.widgetSections.collectAsState().value
+    val sectionReorderOrder = viewModel.sectionReorderOrder.collectAsState().value
+    val isSectionReordering = sectionReorderOrder != null
 
     val pinnedUi = remember(pinnedWidgets) { pinnedWidgets.toMutableStateList() }
     
@@ -232,6 +249,13 @@ fun WidgetsScreen(
         lazyListState = lazyListState,
         onMove = { from, to ->
 
+            val fromSection = from.contentType as? WidgetSectionType
+            val toSection = to.contentType as? WidgetSectionType
+            if (fromSection != null && toSection != null) {
+                viewModel.onSectionReorderMove(fromSection, toSection)
+                hapticFeedback.performHapticFeedback(ReorderHapticFeedbackType.MOVE)
+                return@rememberReorderableLazyListState
+            }
             val fromType = from.contentType as? SectionType
 
             // Extract widget IDs from composite keys using extractWidgetId() extension
@@ -339,226 +363,291 @@ fun WidgetsScreen(
                 }
             }
 
-            val visibleSections = sectionConfig.getVisibleSections()
-
-            for (sectionType in visibleSections) {
-                when (sectionType) {
-                    WidgetSectionType.UNREAD -> {
-                        // Unread section header
-                        if (shouldShowUnreadSection) {
-                            item {
-                                ReorderableItem(
-                                    enabled = false,
-                                    state = reorderableState,
-                                    key = SECTION_UNREAD,
-                                ) {
-                                    UnreadSectionHeader(
-                                        isExpanded = !isUnreadSectionCollapsed,
-                                        onSectionClicked = viewModel::onSectionUnreadClicked
-                                    )
-                                }
-                            }
-                        }
-                        // Unread widgets content
-                        if (shouldShowUnreadSection && !isUnreadSectionCollapsed && unreadWidgetView != null) {
-                            item(key = "unread_widget_content") {
-                                ReorderableItem(
-                                    enabled = false,
-                                    state = reorderableState,
-                                    key = "unread_widget_content",
-                                ) {
-                                    UnreadChatListWidget(
-                                        item = unreadWidgetView,
-                                        mode = mode,
-                                        onWidgetObjectClicked = { obj ->
-                                            viewModel.onWidgetElementClicked(unreadWidgetView.id, obj)
-                                        },
-                                        onObjectCheckboxClicked = viewModel::onObjectCheckboxClicked
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    WidgetSectionType.PINNED -> {
-                        // DROID-4397: Pinned block — no section header, no collapse.
-                        // Hidden entirely when there are no pins. Rendered directly
-                        // under the Home widget (position 0 in DEFAULT_ORDER).
-                        if (pinnedUi.isNotEmpty()) {
-                            renderWidgetSection(
-                                widgets = pinnedUi,
-                                reorderableState = reorderableState,
-                                view = view,
-                                mode = mode,
-                                sectionType = SectionType.PINNED,
-                                isOtherSectionDragging = isDraggingTypes.value,
-                                hideCounters = hideCountersInOtherSections,
-                                canToggleChannelPin = canToggleChannelPin,
-                                favoriteTargets = favoriteTargets,
-                                onExpand = viewModel::onExpand,
-                                onWidgetMenuAction = { widget: Id, action: DropDownMenuAction ->
-                                    viewModel.onDropDownMenuAction(widget, action)
-                                },
-                                onWidgetElementClicked = viewModel::onWidgetElementClicked,
-                                onWidgetSourceClicked = viewModel::onWidgetSourceClicked,
-                                onSeeAllClicked = viewModel::onSeeAllClicked,
-                                onToggleExpandedWidgetState = viewModel::onToggleWidgetExpandedState,
-                                onChangeWidgetView = viewModel::onChangeCurrentWidgetView,
-                                onObjectCheckboxClicked = viewModel::onObjectCheckboxClicked,
-                                onCreateElement = viewModel::onCreateWidgetElementClicked,
-                                onCreateWidget = viewModel::onCreateWidgetClicked
-                            )
-                        }
-                    }
-
-                    WidgetSectionType.OBJECTS -> {
-                        // Object types section header
-                        item {
-                            ReorderableItem(
-                                enabled = false,
-                                state = reorderableState,
-                                key = SECTION_OBJECT_TYPE,
+            if (sectionReorderOrder != null) {
+                item(key = "section_order_hint") {
+                    Text(
+                        text = stringResource(Loc.string.reorder_sections_description),
+                        style = Caption1Regular,
+                        color = colorResource(CoreR.color.text_secondary),
+                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 8.dp)
+                    )
+                }
+                for (section in sectionReorderOrder) {
+                    val key = "reorder_section_${section.name}"
+                    item(key = key, contentType = section) {
+                        ReorderableItem(state = reorderableState, key = key) {
+                            val card = section == WidgetSectionType.BIN || section == WidgetSectionType.DISCUSSIONS
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                                    .then(if (card) Modifier.background(
+                                        colorResource(CoreR.color.dashboard_card_background),
+                                        RoundedCornerShape(24.dp)
+                                    ) else Modifier)
+                                    .height(52.dp)
+                                    .padding(start = if (card) 16.dp else 0.dp, end = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                SpaceObjectTypesSectionHeader(
-                                    isExpanded = !isObjectsSectionCollapsed,
-                                    onSectionClicked = viewModel::onSectionTypesClicked
+                                if (card) Image(
+                                    painter = painterResource(if (section == WidgetSectionType.BIN) R.drawable.ic_widget_bin else CoreR.drawable.ic_chat_outline_24),
+                                    contentDescription = null,
+                                    modifier = Modifier.padding(end = 12.dp).size(18.dp)
                                 )
-                            }
-                        }
-                        // Type widgets (hidden when section is collapsed)
-                        if (!isObjectsSectionCollapsed) {
-                            item(key = OBJECT_TYPES_GROUP_ID) {
-                                ObjectTypesGroupWidgetCard(
-                                    typeRows = typeRowsUi,
-                                    onTypeClicked = { typeId ->
-                                        viewModel.onTypeRowClicked(typeId)
-                                    },
-                                    onCreateObjectClicked = { typeId ->
-                                        viewModel.onCreateObjectFromTypeRow(typeId)
-                                    },
-                                    onCreateNewTypeClicked = {
-                                        viewModel.onCreateNewTypeClicked()
-                                    },
-                                    onTypeRowsReordered = { fromIndex, toIndex ->
-                                        if (fromIndex != toIndex && fromIndex in typeRowsUi.indices && toIndex in typeRowsUi.indices) {
-                                            val reorderedIds = typeRowsUi.map { it.id }.toMutableList()
-                                            val movedId = reorderedIds.removeAt(fromIndex)
-                                            reorderedIds.add(toIndex, movedId)
-                                            pendingTypeRowOrder.value = reorderedIds
-                                            viewModel.onTypeRowsReordered(reorderedIds)
-                                        }
-                                    }
+                                Text(
+                                    text = sectionTitle(section),
+                                    color = colorResource(if (card) CoreR.color.text_primary else CoreR.color.text_transparent_secondary),
+                                    style = if (card) BodySemiBold else Title2,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (section == WidgetSectionType.DISCUSSIONS && discussionsUnreadCount > 0) {
+                                    Text(
+                                        text = discussionsUnreadCount.toString(),
+                                        style = Caption1Regular,
+                                        color = colorResource(CoreR.color.control_accent),
+                                        modifier = Modifier.padding(end = 16.dp)
+                                    )
+                                }
+                                Image(
+                                    painter = painterResource(CoreR.drawable.ic_section_dragger),
+                                    contentDescription = stringResource(Loc.string.reorder_sections_move),
+                                    modifier = Modifier.size(24.dp).draggableHandle()
                                 )
                             }
                         }
                     }
+                }
+            } else {
+                val visibleSections = sectionConfig.getVisibleSections()
 
-                    WidgetSectionType.RECENTLY_EDITED -> {
-                        // Recently Edited section header
-                        if (shouldShowRecentlyEditedSection) {
-                            item {
-                                ReorderableItem(
-                                    enabled = false,
-                                    state = reorderableState,
-                                    key = SECTION_RECENTLY_EDITED,
-                                ) {
-                                    RecentlyEditedSectionHeader(
-                                        isExpanded = !isRecentlyEditedSectionCollapsed,
-                                        onSectionClicked = viewModel::onSectionRecentlyEditedClicked
-                                    )
-                                }
-                            }
-                        }
-                        // Recently Edited widgets content
-                        if (shouldShowRecentlyEditedSection && !isRecentlyEditedSectionCollapsed && recentlyEditedView != null) {
-                            item(key = "recently_edited_widget_content") {
-                                ReorderableItem(
-                                    enabled = false,
-                                    state = reorderableState,
-                                    key = "recently_edited_widget_content",
-                                ) {
-                                    RecentlyEditedWidget(
-                                        item = recentlyEditedView,
-                                        mode = mode,
-                                        onWidgetObjectClicked = { obj ->
-                                            viewModel.onWidgetElementClicked(recentlyEditedView.id, obj)
-                                        },
-                                        onObjectCheckboxClicked = viewModel::onObjectCheckboxClicked
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    WidgetSectionType.BIN -> {
-                        binWidget?.let { bin ->
-                            item {
-                                if (bin is WidgetView.Bin) {
+                for (sectionType in visibleSections) {
+                    when (sectionType) {
+                        WidgetSectionType.UNREAD -> {
+                            // Unread section header
+                            if (shouldShowUnreadSection) {
+                                item {
                                     ReorderableItem(
                                         enabled = false,
                                         state = reorderableState,
-                                        key = WIDGET_BIN_ID,
+                                        key = SECTION_UNREAD,
                                     ) {
-                                        BinWidgetCard(
-                                            item = bin,
-                                            onDropDownMenuAction = { action ->
-                                                viewModel.onDropDownMenuAction(bin.id, action)
-                                            },
-                                            onWidgetSourceClicked = {
-                                                viewModel.onBinWidgetClicked()
-                                            }
+                                        UnreadSectionHeader(
+                                            isExpanded = !isUnreadSectionCollapsed,
+                                            onSectionClicked = viewModel::onSectionUnreadClicked
                                         )
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    WidgetSectionType.MY_FAVORITES -> {
-                        if (shouldShowPersonalFavoritesSection && personalFavoritesWidgetView != null) {
-                            item(key = SECTION_MY_FAVORITES) {
-                                ReorderableItem(
-                                    enabled = false,
-                                    state = reorderableState,
-                                    key = SECTION_MY_FAVORITES,
-                                ) {
-                                    MyFavoritesSectionHeader(
-                                        isExpanded = !isMyFavoritesSectionCollapsed,
-                                        onSectionClicked = viewModel::onSectionMyFavoritesClicked
-                                    )
-                                }
-                            }
-                            if (!isMyFavoritesSectionCollapsed) {
-                                item(key = "my_favorites_widget_content") {
+                            // Unread widgets content
+                            if (shouldShowUnreadSection && !isUnreadSectionCollapsed && unreadWidgetView != null) {
+                                item(key = "unread_widget_content") {
                                     ReorderableItem(
                                         enabled = false,
                                         state = reorderableState,
-                                        key = "my_favorites_widget_content",
+                                        key = "unread_widget_content",
                                     ) {
-                                        MyFavoritesWidget(
-                                            item = personalFavoritesWidgetView,
+                                        UnreadChatListWidget(
+                                            item = unreadWidgetView,
                                             mode = mode,
                                             onWidgetObjectClicked = { obj ->
-                                                viewModel.onWidgetElementClicked(
-                                                    personalFavoritesWidgetView.id, obj
-                                                )
+                                                viewModel.onWidgetElementClicked(unreadWidgetView.id, obj)
                                             },
-                                            onObjectCheckboxClicked = viewModel::onObjectCheckboxClicked,
-                                            onReordered = viewModel::onMyFavoritesReordered,
-                                            reorderFailedSignal = myFavoritesReorderFailedSignal,
-                                            canCreate = canCreateInSpace,
-                                            onItemMenuAction = viewModel::onMyFavoritesItemMenuAction
+                                            onObjectCheckboxClicked = viewModel::onObjectCheckboxClicked
                                         )
+                                    }
+                                }
+                            }
+                        }
+
+                        WidgetSectionType.PINNED -> {
+                            // DROID-4397: Pinned block — no section header, no collapse.
+                            // Hidden entirely when there are no pins. Rendered directly
+                            // under the Home widget (position 0 in DEFAULT_ORDER).
+                            if (pinnedUi.isNotEmpty()) {
+                                renderWidgetSection(
+                                    widgets = pinnedUi,
+                                    reorderableState = reorderableState,
+                                    view = view,
+                                    mode = mode,
+                                    sectionType = SectionType.PINNED,
+                                    isOtherSectionDragging = isDraggingTypes.value,
+                                    hideCounters = hideCountersInOtherSections,
+                                    canToggleChannelPin = canToggleChannelPin,
+                                    favoriteTargets = favoriteTargets,
+                                    onExpand = viewModel::onExpand,
+                                    onWidgetMenuAction = { widget: Id, action: DropDownMenuAction ->
+                                        viewModel.onDropDownMenuAction(widget, action)
+                                    },
+                                    onWidgetElementClicked = viewModel::onWidgetElementClicked,
+                                    onWidgetSourceClicked = viewModel::onWidgetSourceClicked,
+                                    onSeeAllClicked = viewModel::onSeeAllClicked,
+                                    onToggleExpandedWidgetState = viewModel::onToggleWidgetExpandedState,
+                                    onChangeWidgetView = viewModel::onChangeCurrentWidgetView,
+                                    onObjectCheckboxClicked = viewModel::onObjectCheckboxClicked,
+                                    onCreateElement = viewModel::onCreateWidgetElementClicked,
+                                    onCreateWidget = viewModel::onCreateWidgetClicked
+                                )
+                            }
+                        }
+
+                        WidgetSectionType.OBJECTS -> {
+                            // Object types section header
+                            item {
+                                ReorderableItem(
+                                    enabled = false,
+                                    state = reorderableState,
+                                    key = SECTION_OBJECT_TYPE,
+                                ) {
+                                    SpaceObjectTypesSectionHeader(
+                                        isExpanded = !isObjectsSectionCollapsed,
+                                        onSectionClicked = viewModel::onSectionTypesClicked
+                                    )
+                                }
+                            }
+                            // Type widgets (hidden when section is collapsed)
+                            if (!isObjectsSectionCollapsed) {
+                                item(key = OBJECT_TYPES_GROUP_ID) {
+                                    ObjectTypesGroupWidgetCard(
+                                        typeRows = typeRowsUi,
+                                        onTypeClicked = { typeId ->
+                                            viewModel.onTypeRowClicked(typeId)
+                                        },
+                                        onCreateObjectClicked = { typeId ->
+                                            viewModel.onCreateObjectFromTypeRow(typeId)
+                                        },
+                                        onCreateNewTypeClicked = {
+                                            viewModel.onCreateNewTypeClicked()
+                                        },
+                                        onTypeRowsReordered = { fromIndex, toIndex ->
+                                            if (fromIndex != toIndex && fromIndex in typeRowsUi.indices && toIndex in typeRowsUi.indices) {
+                                                val reorderedIds = typeRowsUi.map { it.id }.toMutableList()
+                                                val movedId = reorderedIds.removeAt(fromIndex)
+                                                reorderedIds.add(toIndex, movedId)
+                                                pendingTypeRowOrder.value = reorderedIds
+                                                viewModel.onTypeRowsReordered(reorderedIds)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        WidgetSectionType.RECENTLY_EDITED -> {
+                            // Recently Edited section header
+                            if (shouldShowRecentlyEditedSection) {
+                                item {
+                                    ReorderableItem(
+                                        enabled = false,
+                                        state = reorderableState,
+                                        key = SECTION_RECENTLY_EDITED,
+                                    ) {
+                                        RecentlyEditedSectionHeader(
+                                            isExpanded = !isRecentlyEditedSectionCollapsed,
+                                            onSectionClicked = viewModel::onSectionRecentlyEditedClicked
+                                        )
+                                    }
+                                }
+                            }
+                            // Recently Edited widgets content
+                            if (shouldShowRecentlyEditedSection && !isRecentlyEditedSectionCollapsed && recentlyEditedView != null) {
+                                item(key = "recently_edited_widget_content") {
+                                    ReorderableItem(
+                                        enabled = false,
+                                        state = reorderableState,
+                                        key = "recently_edited_widget_content",
+                                    ) {
+                                        RecentlyEditedWidget(
+                                            item = recentlyEditedView,
+                                            mode = mode,
+                                            onWidgetObjectClicked = { obj ->
+                                                viewModel.onWidgetElementClicked(recentlyEditedView.id, obj)
+                                            },
+                                            onObjectCheckboxClicked = viewModel::onObjectCheckboxClicked
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        WidgetSectionType.DISCUSSIONS -> {
+                            item(key = "space_discussions") {
+                                DiscussionsWidgetCard(
+                                    unreadCount = discussionsUnreadCount,
+                                    onClick = onDiscussionsClicked
+                                )
+                            }
+                        }
+                        WidgetSectionType.BIN -> {
+                            binWidget?.let { bin ->
+                                item {
+                                    if (bin is WidgetView.Bin) {
+                                        ReorderableItem(
+                                            enabled = false,
+                                            state = reorderableState,
+                                            key = WIDGET_BIN_ID,
+                                        ) {
+                                            BinWidgetCard(
+                                                item = bin,
+                                                onDropDownMenuAction = { action ->
+                                                    viewModel.onDropDownMenuAction(bin.id, action)
+                                                },
+                                                onWidgetSourceClicked = {
+                                                    viewModel.onBinWidgetClicked()
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        WidgetSectionType.MY_FAVORITES -> {
+                            if (shouldShowPersonalFavoritesSection && personalFavoritesWidgetView != null) {
+                                item(key = SECTION_MY_FAVORITES) {
+                                    ReorderableItem(
+                                        enabled = false,
+                                        state = reorderableState,
+                                        key = SECTION_MY_FAVORITES,
+                                    ) {
+                                        MyFavoritesSectionHeader(
+                                            isExpanded = !isMyFavoritesSectionCollapsed,
+                                            onSectionClicked = viewModel::onSectionMyFavoritesClicked
+                                        )
+                                    }
+                                }
+                                if (!isMyFavoritesSectionCollapsed) {
+                                    item(key = "my_favorites_widget_content") {
+                                        ReorderableItem(
+                                            enabled = false,
+                                            state = reorderableState,
+                                            key = "my_favorites_widget_content",
+                                        ) {
+                                            MyFavoritesWidget(
+                                                item = personalFavoritesWidgetView,
+                                                mode = mode,
+                                                onWidgetObjectClicked = { obj ->
+                                                    viewModel.onWidgetElementClicked(
+                                                        personalFavoritesWidgetView.id, obj
+                                                    )
+                                                },
+                                                onObjectCheckboxClicked = viewModel::onObjectCheckboxClicked,
+                                                onReordered = viewModel::onMyFavoritesReordered,
+                                                reorderFailedSignal = myFavoritesReorderFailedSignal,
+                                                canCreate = canCreateInSpace,
+                                                onItemMenuAction = viewModel::onMyFavoritesItemMenuAction
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+
             }
 
             //only in debug mode
-            if (BuildConfig.DEBUG) {
+            if (BuildConfig.DEBUG && !isSectionReordering) {
                 item {
                     Box(
                         modifier = Modifier
@@ -585,8 +674,8 @@ fun WidgetsScreen(
         val navPanelState = viewModel.navPanelState.collectAsStateWithLifecycle().value
         val isCreateEnabled = (navPanelState as? NavPanelState.Default)?.isCreateEnabled == true
 
-        // Search FAB (bottom-start). Always enabled.
-        CircularFabButton(
+        // Search FAB (bottom-start). Always enabled outside reorder mode.
+        if (!isSectionReordering) CircularFabButton(
             iconRes = R.drawable.ic_nav_panel_search,
             contentDescription = stringResource(
                 id = R.string.main_navigation_content_desc_search_button
@@ -611,7 +700,7 @@ fun WidgetsScreen(
         // popup (type picker + media rows). Uses the same icon as the
         // editor / set screens. Hidden entirely when creation is not
         // permitted (NavPanelState.Default.isCreateEnabled == false).
-        if (isCreateEnabled) {
+        if (isCreateEnabled && !isSectionReordering) {
             CircularFabButton(
                 iconRes = R.drawable.ic_create_obj_32,
                 contentDescription = stringResource(
@@ -634,3 +723,14 @@ fun WidgetsScreen(
         }
     }
 }
+
+@Composable
+private fun sectionTitle(section: WidgetSectionType): String = stringResource(when (section) {
+    WidgetSectionType.PINNED -> Loc.string.section_pinned
+    WidgetSectionType.UNREAD -> Loc.string.section_unread
+    WidgetSectionType.MY_FAVORITES -> Loc.string.section_my_favorites
+    WidgetSectionType.OBJECTS -> Loc.string.section_objects
+    WidgetSectionType.RECENTLY_EDITED -> Loc.string.section_recently_edited
+    WidgetSectionType.DISCUSSIONS -> Loc.string.section_discussions
+    WidgetSectionType.BIN -> Loc.string.section_bin
+})

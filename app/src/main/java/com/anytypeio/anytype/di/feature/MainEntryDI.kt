@@ -31,6 +31,7 @@ import com.anytypeio.anytype.domain.multiplayer.SpaceInviteResolver
 import com.anytypeio.anytype.domain.multiplayer.SpaceViewSubscriptionContainer
 import com.anytypeio.anytype.domain.notifications.SystemNotificationService
 import com.anytypeio.anytype.domain.platform.InitialParamsProvider
+import com.anytypeio.anytype.domain.search.SearchObjects
 import com.anytypeio.anytype.domain.spaces.ResolveSpaceHomepage
 import com.anytypeio.anytype.domain.subscriptions.GlobalSubscriptionManager
 import com.anytypeio.anytype.domain.theme.GetTheme
@@ -112,7 +113,8 @@ object MainEntryModule {
         resolveSpaceHomepage: ResolveSpaceHomepage,
         debugRunProfiler: DebugRunProfiler,
         preferredSpaceIdHolder: PreferredSpaceIdHolder,
-        remainingSpacesPreloader: RemainingSpacesPreloader
+        remainingSpacesPreloader: RemainingSpacesPreloader,
+        searchObjects: SearchObjects
     ): MainViewModelFactory = MainViewModelFactory(
         resumeAccount = resumeAccount,
         analytics = analytics,
@@ -148,7 +150,8 @@ object MainEntryModule {
         resolveSpaceHomepage = resolveSpaceHomepage,
         debugRunProfiler = debugRunProfiler,
         preferredSpaceIdHolder = preferredSpaceIdHolder,
-        remainingSpacesPreloader = remainingSpacesPreloader
+        remainingSpacesPreloader = remainingSpacesPreloader,
+        searchObjects = searchObjects
     )
 
     @JvmStatic

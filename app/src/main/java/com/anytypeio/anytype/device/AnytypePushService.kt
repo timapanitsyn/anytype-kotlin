@@ -82,5 +82,6 @@ class AnytypePushService : FirebaseMessagingService() {
 
     companion object {
         const val ACTION_OPEN_CHAT = "com.anytype.ACTION_OPEN_CHAT"
+        const val EXTRA_MESSAGE_ID = "com.anytype.MESSAGE_ID"
     }
 }

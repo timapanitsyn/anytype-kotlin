@@ -77,7 +77,7 @@ class ManageSectionsViewModelTest {
     }
 
     @Test
-    fun `initial load sets canReorder true for configurable sections and false for UNREAD`() = runTest {
+    fun `initial load sets canReorder true for all sections`() = runTest {
         stubDefaults()
 
         val vm = ManageSectionsViewModel(
@@ -89,9 +89,8 @@ class ManageSectionsViewModelTest {
         val state = vm.uiState.value
         assertIs<ManageSectionsState.Content>(state)
         val unread = state.sections.find { it.type == WidgetSectionType.UNREAD }!!
-        assertFalse(unread.canReorder, "UNREAD should have canReorder=false")
+        assertTrue(unread.canReorder, "UNREAD must be reorderable")
         state.sections
-            .filter { it.type != WidgetSectionType.UNREAD && it.type != WidgetSectionType.MY_FAVORITES }
             .forEach { section ->
                 assertTrue(section.canReorder, "${section.type} should have canReorder=true")
             }

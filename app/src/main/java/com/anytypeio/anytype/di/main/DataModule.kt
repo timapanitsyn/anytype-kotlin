@@ -29,6 +29,7 @@ import com.anytypeio.anytype.domain.auth.repo.AuthRepository
 import com.anytypeio.anytype.domain.block.repo.BlockRepository
 import com.anytypeio.anytype.domain.favorites.PersonalFavoritesRepository
 import com.anytypeio.anytype.domain.config.InfrastructureRepository
+import com.anytypeio.anytype.domain.config.ConfigStorage
 import com.anytypeio.anytype.domain.config.UserSettingsRepository
 import com.anytypeio.anytype.domain.debugging.DebugConfig
 import com.anytypeio.anytype.domain.debugging.Logger
@@ -278,12 +279,14 @@ object DataModule {
         @Named("default") prefs: SharedPreferences,
         context: Context,
         appDefaultDateFormatProvider: AppDefaultDateFormatProvider,
-        osWidgetDataCleaner: OsWidgetDataCleaner
+        osWidgetDataCleaner: OsWidgetDataCleaner,
+        configStorage: ConfigStorage
     ): UserSettingsCache = DefaultUserSettingsCache(
         prefs = prefs,
         context = context,
         appDefaultDateFormatProvider = appDefaultDateFormatProvider,
-        osWidgetDataCleaner = osWidgetDataCleaner
+        osWidgetDataCleaner = osWidgetDataCleaner,
+        accountIdProvider = { configStorage.getAccountId() }
     )
 
     @JvmStatic

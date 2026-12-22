@@ -87,6 +87,8 @@ import com.anytypeio.anytype.ui.chats.ChatFragment
 import com.anytypeio.anytype.ui.date.DateObjectFragment
 import com.anytypeio.anytype.ui.editor.CreateObjectFragment
 import com.anytypeio.anytype.ui.editor.EditorFragment
+import com.anytypeio.anytype.ui.discussions.DiscussionFragment
+import com.anytypeio.anytype.navigation.navigateToPageDiscussion
 import com.anytypeio.anytype.ui.gallery.GalleryInstallationFragment
 import com.anytypeio.anytype.ui.home.WidgetsScreenFragment
 import com.anytypeio.anytype.ui.multiplayer.RequestJoinSpaceFragment
@@ -100,6 +102,8 @@ import com.anytypeio.anytype.ui.sets.ObjectSetFragment
 import com.anytypeio.anytype.feature_os_widgets.persistence.OsWidgetsDataStore
 import com.anytypeio.anytype.ui_settings.appearance.ThemeApplicator
 import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.snackbar.BaseTransientBottomBar
+import com.google.android.material.behavior.SwipeDismissBehavior
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -273,14 +277,25 @@ class MainActivity : AppCompatActivity(R.layout.activity_main), AppNavigation.Pr
                                             )
                                         )
                                     }
-                                    controller.navigate(
-                                        R.id.chatScreen,
-                                        ChatFragment.args(
+                                    val parent = command.discussionParent
+                                    if (parent != null) {
+                                        controller.navigateToPageDiscussion(
                                             space = command.space,
-                                            ctx = command.chat,
-                                            triggeredByPush = command.triggeredByPush
+                                            discussion = command.chat,
+                                            parent = parent,
+                                            startAtMessage = command.message
                                         )
-                                    )
+                                    } else {
+                                        controller.navigate(
+                                            R.id.chatScreen,
+                                            ChatFragment.args(
+                                                space = command.space,
+                                                ctx = command.chat,
+                                                triggeredByPush = command.triggeredByPush,
+                                                startAtMessage = command.message
+                                            )
+                                        )
+                                    }
                                 }.onFailure {
                                     if (BuildConfig.DEBUG) {
                                         toast("Failed to open chat from push notification")
@@ -901,10 +916,11 @@ class MainActivity : AppCompatActivity(R.layout.activity_main), AppNavigation.Pr
         val chatId = intent.getStringExtra(Relations.CHAT_ID)
         val spaceId = intent.getStringExtra(Relations.SPACE_ID)
         if (!chatId.isNullOrEmpty() && !spaceId.isNullOrEmpty()) {
-            if (!isChatFragmentVisible(chatId)) {
+            if (intent.hasExtra(AnytypePushService.EXTRA_MESSAGE_ID) || !isChatFragmentVisible(chatId)) {
                 vm.onOpenChatTriggeredByPush(
                     chatId = chatId,
-                    spaceId = spaceId
+                    spaceId = spaceId,
+                    message = intent.getStringExtra(AnytypePushService.EXTRA_MESSAGE_ID)
                 )
                 // Clearing from-notification-to-chat intent.
                 intent.replaceExtras(Bundle())
@@ -917,10 +933,10 @@ class MainActivity : AppCompatActivity(R.layout.activity_main), AppNavigation.Pr
     private fun isChatFragmentVisible(chatId: String): Boolean {
         val navHostFragment = supportFragmentManager.findFragmentById(R.id.fragment) as? NavHostFragment
         val currentFragment = navHostFragment?.childFragmentManager?.fragments?.firstOrNull()
-        return if (currentFragment is ChatFragment) {
-            currentFragment.ctx == chatId
-        } else {
-            false
+        return when (currentFragment) {
+            is ChatFragment -> currentFragment.ctx == chatId
+            is DiscussionFragment -> currentFragment.ctx == chatId
+            else -> false
         }
     }
 
@@ -1207,11 +1223,11 @@ class MainActivity : AppCompatActivity(R.layout.activity_main), AppNavigation.Pr
                             spaceName = command.spaceName,
                             isChat = command.isChat
                         )
-                        findViewById<android.view.View>(android.R.id.content)?.showSnackbar(
-                            msg = message,
-                            length = Snackbar.LENGTH_INDEFINITE,
-                            actionMessage = getString(R.string.sharing_menu_btn_open),
-                            action = {
+                        Snackbar.make(rootContainer, message, Snackbar.LENGTH_INDEFINITE)
+                            .setBehavior(BaseTransientBottomBar.Behavior().apply {
+                                setSwipeDirection(SwipeDismissBehavior.SWIPE_DIRECTION_ANY)
+                            })
+                            .setAction(getString(R.string.sharing_menu_btn_open)) {
                                 vm.onOpenSharedObject(
                                     objectId = command.objectId,
                                     spaceId = command.spaceId,
@@ -1219,7 +1235,7 @@ class MainActivity : AppCompatActivity(R.layout.activity_main), AppNavigation.Pr
                                 )
                                 onDismiss()
                             }
-                        )
+                            .show()
                     }
                 }
             }

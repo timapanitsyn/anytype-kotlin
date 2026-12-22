@@ -38,6 +38,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavOptions.Builder
 import androidx.navigation.fragment.findNavController
+import com.anytypeio.anytype.ui.discussions.SpaceDiscussionsCount
+import com.anytypeio.anytype.ui.discussions.SpaceDiscussionsFragment
 import com.anytypeio.anytype.R
 import com.anytypeio.anytype.core_models.Block
 import com.anytypeio.anytype.core_models.Id
@@ -57,6 +59,7 @@ import com.anytypeio.anytype.core_utils.ext.toast
 import com.anytypeio.anytype.core_utils.intents.ActivityCustomTabsHelper
 import com.anytypeio.anytype.core_utils.tools.FeatureToggles
 import com.anytypeio.anytype.di.common.componentManager
+import com.anytypeio.anytype.domain.config.ConfigStorage
 import com.anytypeio.anytype.other.DefaultDeepLinkResolver
 import com.anytypeio.anytype.presentation.home.Command
 import com.anytypeio.anytype.presentation.home.HomeScreenViewModel
@@ -105,6 +108,9 @@ class WidgetsScreenFragment : Fragment(),
     @Inject
     lateinit var factory: HomeScreenViewModel.Factory
 
+    @Inject
+    lateinit var configStorage: ConfigStorage
+
     private lateinit var createObjectFactory: CreateObjectViewModelFactory
 
     private val vm by viewModels<HomeScreenViewModel> { factory }
@@ -145,9 +151,18 @@ class WidgetsScreenFragment : Fragment(),
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View = content {
+        val isReordering = vm.sectionReorderOrder.collectAsStateWithLifecycle().value != null
+        val discussionCounts = SpaceDiscussionsCount.counts.collectAsStateWithLifecycle().value
         Box(modifier = Modifier.fillMaxSize()) {
             WidgetsScreen(
-                viewModel = vm
+                viewModel = vm,
+                discussionsUnreadCount = configStorage.getAccountId()?.let { discussionCounts[it to space] } ?: 0,
+                onDiscussionsClicked = {
+                    findNavController().navigate(
+                        R.id.spaceDiscussionsScreen,
+                        SpaceDiscussionsFragment.args(space)
+                    )
+                }
             )
             HomeScreenToolbar(
                 modifier = Modifier
@@ -155,7 +170,11 @@ class WidgetsScreenFragment : Fragment(),
                     .fillMaxWidth()
                     .statusBarsPadding(),
                 onBackButtonClicked = vm::onBackClicked,
-                onSpaceSettingsClicked = { vm.onSpaceSettingsClicked(space = SpaceId(space)) }
+                onSpaceSettingsClicked = { vm.onSpaceSettingsClicked(space = SpaceId(space)) },
+                onReorderSectionsClicked = vm::onReorderSectionsClicked,
+                onManageSectionsClicked = vm::onManageSectionsClicked,
+                isReordering = isReordering,
+                onReorderDone = vm::onSectionReorderDone
             )
         }
 

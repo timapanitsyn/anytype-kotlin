@@ -208,6 +208,11 @@
         android:label="Profile screen" />
 
     <fragment
+        android:id="@+id/spaceDiscussionsScreen"
+        android:name="com.anytypeio.anytype.ui.discussions.SpaceDiscussionsFragment"
+        android:label="Discussions" />
+
+    <fragment
         android:id="@+id/homeScreen"
         android:name="com.anytypeio.anytype.ui.home.WidgetsScreenFragment"
         android:label="Widgets screen"

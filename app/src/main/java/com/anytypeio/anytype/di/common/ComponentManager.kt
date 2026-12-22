@@ -385,6 +385,9 @@ class ComponentManager(
             .create(params, findComponentDependencies())
     }
 
+    fun spaceDiscussionsDependencies(): com.anytypeio.anytype.di.feature.search.SearchV2Dependencies =
+        findComponentDependencies()
+
     val searchV2Component = ComponentWithParams { params: SearchViewModel.VmParams ->
         DaggerSearchV2Component
             .factory()

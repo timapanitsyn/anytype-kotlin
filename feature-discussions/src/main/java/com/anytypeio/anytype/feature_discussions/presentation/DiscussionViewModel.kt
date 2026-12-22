@@ -37,6 +37,8 @@ import com.anytypeio.anytype.domain.misc.DateProvider
 import com.anytypeio.anytype.domain.objects.StoreOfObjectTypes
 import com.anytypeio.anytype.domain.objects.getTypeOfObject
 import com.anytypeio.anytype.domain.primitives.FieldParser
+import com.anytypeio.anytype.domain.search.SearchObjects
+import com.anytypeio.anytype.domain.search.findDiscussionParent
 import com.anytypeio.anytype.feature_discussions.ui.DiscussionLinkDetector
 import com.anytypeio.anytype.presentation.common.BaseViewModel
 import com.anytypeio.anytype.presentation.util.CopyFileToCacheDirectory
@@ -90,10 +92,12 @@ class DiscussionViewModel @Inject constructor(
     private val uploadFile: UploadFile,
     private val preloadFile: PreloadFile,
     private val copyFileToCacheDirectory: CopyFileToCacheDirectory,
-    private val contentResolver: ContentResolver
+    private val contentResolver: ContentResolver,
+    private val searchObjects: SearchObjects
 ) : BaseViewModel() {
 
-    private val _header = MutableStateFlow(DiscussionHeader())
+    private val _header = MutableStateFlow(DiscussionHeader(title = vmParams.parentTitle.orEmpty()))
+    val startAtMessage: Id? = vmParams.startAtMessage
     val header: StateFlow<DiscussionHeader> = _header
 
     private val _messages = MutableStateFlow<List<DiscussionView>>(emptyList())
@@ -138,6 +142,12 @@ class DiscussionViewModel @Inject constructor(
     init {
         // Register this instance as a live watcher of the chat (see [onCleared]).
         activeWatchers.merge(vmParams.ctx, 1, Int::plus)
+        if (vmParams.parentTitle.isNullOrEmpty()) {
+            viewModelScope.launch {
+                val parent = searchObjects.findDiscussionParent(SpaceId(vmParams.space.id), vmParams.ctx)
+                _header.value = _header.value.copy(title = parent?.name.orEmpty())
+            }
+        }
         viewModelScope.launch {
             // Serialize against a previous instance's detached cleanup for the same
             // chat: await its unsubscribe before issuing our own subscribe RPCs, so a
@@ -230,9 +240,7 @@ class DiscussionViewModel @Inject constructor(
             }
             .collect { (views, commentCount) ->
                 _messages.value = views
-                _header.value = DiscussionHeader(
-                    commentCount = commentCount
-                )
+                _header.value = _header.value.copy(commentCount = commentCount)
                 _isLoading.value = false
             }
     }
@@ -416,6 +424,14 @@ class DiscussionViewModel @Inject constructor(
                     add(DiscussionView.ThreadDivider(threadId = comment.id))
                 }
             }
+            // A message-centred window may not include an older parent. Keep its replies visible.
+            commentViews.filterIsInstance<DiscussionView.Reply>()
+                .filter { replyToMap[it.id] !in replyToMap.keys }
+                .sortedBy { it.timestamp }
+                .forEach { reply ->
+                    add(reply.copy(depth = 0))
+                    addAll(collectReplies(reply.id))
+                }
         }
 
         // Reuse previous instances for unchanged rows so Compose can skip them.
@@ -1112,7 +1128,8 @@ class DiscussionViewModel @Inject constructor(
         val ctx: Id,
         val space: Space,
         /** Open positioned at this message (e.g. a search result). */
-        val startAtMessage: Id? = null
+        val startAtMessage: Id? = null,
+        val parentTitle: String? = null
     )
 
     fun onMentionClicked(id: Id) {
