@@ -32,8 +32,8 @@ class DataviewBoardHarnessFragment : Fragment() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             onCardMoved = { _, _, _, _ -> persistedMoves++ }
             onCardReordered = { _, _ -> persistedMoves++ }
-            onColumnLoadMore = {
-                val loaded = model.columns.single().cards.size
+            onColumnLoadMore = loadMore@ { columnId ->
+                val loaded = model.columns.firstOrNull { it.id == columnId }?.cards?.size ?: return@loadMore
                 pageRequests.add(loaded)
                 if (arguments?.getBoolean(ARG_PAGINATE) == true && loaded < 3) {
                     model = model.copy(columns = listOf(column(loaded + 1, total = 3)))
@@ -62,6 +62,42 @@ class DataviewBoardHarnessFragment : Fragment() {
         cards = (0 until count).map { card("A-$it") },
         count = total
     )
+
+    fun showObjectSwimlanes() {
+        val projectA = "project-a"
+        val projectB = "project-b"
+        val brief = card("brief")
+        val review = card("review")
+        model = Viewer.Board(
+            id = model.id,
+            title = model.title,
+            groupingKey = "project",
+            usesLocalColumnGroups = true,
+            laneGroupingKey = "team",
+            columns = listOf(
+                Viewer.Board.Column(
+                    id = projectA,
+                    label = "Project A",
+                    cards = listOf(brief),
+                    count = 1,
+                    icon = ObjectIcon.Basic.Emoji("📐")
+                ),
+                Viewer.Board.Column(
+                    id = projectB,
+                    label = "Project B",
+                    cards = listOf(review),
+                    count = 1,
+                    icon = ObjectIcon.Basic.Emoji("📘")
+                )
+            ),
+            lanes = listOf(
+                Viewer.Board.Lane(id = "team-a", label = "Team A", cells = mapOf(projectA to listOf(brief))),
+                Viewer.Board.Lane(id = "team-b", label = "Team B", cells = mapOf(projectB to listOf(review)))
+            )
+        )
+        host.coordinator.setExpanded(false)
+        board.setBoard(model)
+    }
 
     fun card(id: String) = Viewer.Board.Card(id, "Runtime card $id", ObjectIcon.None, emptyList(), true)
     fun px(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()

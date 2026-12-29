@@ -11,6 +11,11 @@ import androidx.fragment.app.testing.launchFragmentInContainer
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.UiController
 import androidx.test.espresso.ViewAction
+import androidx.test.espresso.action.GeneralClickAction
+import androidx.test.espresso.action.GeneralSwipeAction
+import androidx.test.espresso.action.Press
+import androidx.test.espresso.action.Swipe
+import androidx.test.espresso.action.Tap
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withTagValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,6 +30,54 @@ import org.junit.runner.RunWith
 /** Tests the integrated production Board, retaining native pointer and animation handling. */
 @RunWith(AndroidJUnit4::class)
 class DataviewBoardHarnessTest {
+    @Test fun objectColumnsRemainAlignedWithCollapsibleSwimlanes() = withBoard(1) { scenario ->
+        lateinit var fixture: DataviewBoardHarnessFragment
+        scenario.onFragment {
+            fixture = it
+            it.showObjectSwimlanes()
+        }
+
+        val firstColumn = textBounds("Project A")
+        val firstLane = textBounds("Team A")
+        val secondLane = textBounds("Team B")
+        val brief = textBounds("Runtime card brief")
+        assertTrue("Column headers must be above the cards", firstColumn.bottom <= brief.top)
+        assertTrue("Swimlane headers must be stacked", firstLane.bottom <= secondLane.top)
+        assertTrue("Brief must be in the first swimlane", brief.bottom <= secondLane.top)
+
+        tapText(fixture, "Team A")
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (visibleTextBounds("Runtime card brief") == null &&
+                visibleTextBounds("Team B")?.let { it.top < secondLane.top } == true
+            ) break
+            SystemClock.sleep(50)
+        }
+        assertNull("A collapsed lane must hide its card", visibleTextBounds("Runtime card brief"))
+        assertTrue("A collapsed lane must leave space for the next lane", textBounds("Team B").top < secondLane.top)
+        textBounds("Project A")
+
+        tapText(fixture, "Team A")
+        textBounds("Runtime card brief")
+
+        val headerY = textBounds("Project A").centerY().toFloat()
+        val board = checkDataviewMain { Rect().also { assertTrue(fixture.board.getGlobalVisibleRect(it)) } }
+        perform("pan from the column header to the second column", fixture) { ui, view ->
+            GeneralSwipeAction(
+                Swipe.SLOW,
+                { floatArrayOf(board.left + board.width() * .9f, headerY) },
+                { floatArrayOf(board.left + board.width() * .15f, headerY) },
+                Press.FINGER
+            ).perform(ui, view)
+        }
+        val secondColumn = textBounds("Project B")
+        val pinnedLane = textBounds("Team B")
+        val review = textBounds("Runtime card review")
+        assertEquals("Swimlane labels must remain at the leading edge", secondLane.left, pinnedLane.left)
+        assertTrue("Review must appear below its object column header", secondColumn.bottom <= review.top)
+        assertTrue("Review must remain to the right of its swimlane label", pinnedLane.right <= review.left)
+    }
+
     @Test fun repeatedHorizontalSwipeAcceleratesBetweenColumns() = withBoard(0) { scenario ->
         lateinit var fixture: DataviewBoardHarnessFragment
         scenario.onFragment {
@@ -317,16 +370,7 @@ class DataviewBoardHarnessTest {
     private fun textBounds(text: String): Rect {
         val deadline = SystemClock.uptimeMillis() + 5_000
         do {
-            // Compose exposes virtual descendants, but the platform text-search shortcut can
-            // return no results for them. Traverse the actual accessibility tree instead.
-            fun find(node: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? {
-                if (node == null) return null
-                if (node.isVisibleToUser && text in node.text?.toString().orEmpty().lines()) return node
-                for (index in 0 until node.childCount) find(node.getChild(index))?.let { return it }
-                return null
-            }
-            val match = find(InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow)
-            if (match != null) return Rect().also { match.getBoundsInScreen(it) }
+            visibleTextBounds(text)?.let { return it }
             SystemClock.sleep(50)
         } while (SystemClock.uptimeMillis() < deadline)
         fun describe(node: android.view.accessibility.AccessibilityNodeInfo?, depth: Int = 0): String {
@@ -335,6 +379,25 @@ class DataviewBoardHarnessTest {
                 (0 until node.childCount).joinToString("") { describe(node.getChild(it), depth + 1) }
         }
         throw AssertionError("No visible accessibility node for $text\n${describe(InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow)}")
+    }
+
+    private fun visibleTextBounds(text: String): Rect? {
+        // The platform text search can miss Compose's virtual accessibility descendants.
+        val match = accessibilityNodes().firstOrNull {
+            it.isVisibleToUser && text in it.text?.toString().orEmpty().lines()
+        }
+        return match?.let { Rect().also(it::getBoundsInScreen) }
+    }
+
+    private fun tapText(fixture: DataviewBoardHarnessFragment, text: String) {
+        val bounds = textBounds(text)
+        perform("tap $text", fixture) { ui, view ->
+            GeneralClickAction(
+                Tap.SINGLE,
+                { floatArrayOf(bounds.centerX().toFloat(), bounds.centerY().toFloat()) },
+                Press.FINGER
+            ).perform(ui, view)
+        }
     }
 
     private fun pointer(ui: UiController, x: Float, y: Float, hold: Boolean, dy: Float, cancelRelease: Boolean = false,
