@@ -6,6 +6,17 @@ import kotlin.test.assertNull
 
 class GroupLinksTest {
     @Test
+    fun keepsValidLaneIdsInOrderAndRemovesDuplicates() {
+        assertEquals(listOf("b", "a", "c"), laneMembership(listOf("b", "", "a", "b", "  ", "c"), "empty"))
+    }
+
+    @Test
+    fun usesTheClientsEmptyLaneIdWhenNoLinksRemain() {
+        assertEquals(listOf(""), laneMembership(emptyList(), ""))
+        assertEquals(listOf("empty"), laneMembership(listOf("", " "), "empty"))
+    }
+
+    @Test
     fun movesOneLinkWhilePreservingOrderAndOtherLinks() {
         assertEquals(listOf("c", "b"), changeLinks(listOf("a", "c"), "a", "b", LinkAction.MOVE))
         assertEquals(listOf("b", "c"), changeLinks(listOf("a", "b", "c"), "a", "b", LinkAction.MOVE))

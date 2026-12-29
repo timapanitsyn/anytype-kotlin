@@ -7,6 +7,11 @@ import kotlin.js.JsExport
 import kotlin.js.JsName
 
 @JsExport
+@JsName("laneMembership")
+fun laneMembershipForJs(values: Array<String>, emptyId: String): Array<String> =
+    laneMembership(values.asList(), emptyId).toTypedArray()
+
+@JsExport
 @JsName("changeLinks")
 fun changeLinksForJs(
     values: Array<String>,
