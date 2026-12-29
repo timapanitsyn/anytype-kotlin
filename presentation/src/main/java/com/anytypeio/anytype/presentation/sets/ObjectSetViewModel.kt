@@ -370,7 +370,7 @@ class ObjectSetViewModel(
      * `null` means the subscription hasn't delivered yet (board still loading), as opposed
      * to an empty list (loaded, no groups) — the render layer shows Init for the former.
      */
-    private val boardGroups = MutableStateFlow<List<DataViewGroup>?>(null)
+    private val boardGroups = MutableStateFlow<BoardGroupsSnapshot?>(null)
 
     /** Per-column record pages (ids + backend total), one paged subscription per column. */
     private val boardRecords = MutableStateFlow<Map<Id, BoardRecordsSubscriptionContainer.GroupPage>>(emptyMap())
@@ -1051,14 +1051,20 @@ class ObjectSetViewModel(
                 .distinctUntilChanged()
                 .flatMapLatest { request ->
                     boardGroups.value = null
+                    boardRecords.value = emptyMap()
                     if (request?.format == RelationFormat.OBJECT) {
                         boardGroupSubscriptionContainer.unsubscribe(request.params.subscription)
                         boardProjection.map { projection ->
-                            projection[request.params.relationKey]?.let(::objectBoardGroups)
+                            projection[request.params.relationKey]?.let { values ->
+                                BoardGroupsSnapshot(request, objectBoardGroups(values))
+                            }
                         }
                     } else if (request != null) {
                         boardGroupSubscriptionContainer.observe(request.params).map { groups ->
-                            if (request.localColumns) tagBoardGroups(groups) else groups
+                            BoardGroupsSnapshot(
+                                request = request,
+                                groups = if (request.localColumns) tagBoardGroups(groups) else groups
+                            )
                         }
                     } else {
                         // Left the board view: drop the backend group subscription instead of
@@ -1260,6 +1266,9 @@ class ObjectSetViewModel(
         return BoardAxes(column, lane)
     }
 
+    private fun boardGroupsFor(axes: BoardAxes?): List<DataViewGroup>? =
+        boardGroups.value?.takeIf { it.matches(axes?.column?.key, axes?.usesLocalColumns == true) }?.groups
+
     /**
      * Subscribes to records per board column — one paged subscription each, server-side
      * filtered to that column's group value — so every column populates independently (instead
@@ -1273,11 +1282,13 @@ class ObjectSetViewModel(
             unsubscribeJob?.join()
             combine(
                 stateReducer.state, session.currentViewerId, boardGroups, isKanbanEnabled, boardPreferenceRevision
-            ) { state, currentViewId, groups, kanbanEnabled, _ ->
+            ) { state, currentViewId, snapshot, kanbanEnabled, _ ->
                 val dataView = state.dataViewStateOrNull()
                 val viewer = dataView?.viewerByIdOrFirst(currentViewId)
-                if (kanbanEnabled && dataView != null && viewer != null && viewer.type == DVViewerType.BOARD && !groups.isNullOrEmpty()) {
-                    buildBoardRecordsParams(dataView, viewer, groups)
+                if (kanbanEnabled && dataView != null && viewer != null &&
+                    viewer.type == DVViewerType.BOARD && snapshot?.groups?.isNotEmpty() == true
+                ) {
+                    buildBoardRecordsParams(dataView, viewer, snapshot)
                 } else {
                     null
                 }
@@ -1313,11 +1324,12 @@ class ObjectSetViewModel(
     private suspend fun buildBoardRecordsParams(
         state: ObjectState.DataView,
         viewer: DVViewer,
-        groups: List<DataViewGroup>
+        snapshot: BoardGroupsSnapshot
     ): BoardRecordsSubscriptionContainer.Params? {
         val axes = boardAxes(viewer)
         val relationKey = axes.column?.key ?: return null
-        val columnQueries = boardColumnQueries(groups, relationKey)
+        if (!snapshot.matches(relationKey, axes.usesLocalColumns)) return null
+        val columnQueries = boardColumnQueries(snapshot.groups, relationKey)
         if (columnQueries.isEmpty()) return null
         val baseFilters = buildList {
             addAll(viewer.filters.updateFormatForSubscription(storeOfRelations, filterValueTemplates()).removeUnsupportedFilters())
@@ -1614,7 +1626,8 @@ class ObjectSetViewModel(
      * loading and when there are genuinely no groups; only the former should show Init.
      */
     private fun isBoardAwaitingGroups(viewer: Viewer): Boolean =
-        viewer is Viewer.Board && boardGroups.value == null
+        viewer is Viewer.Board &&
+            boardGroups.value?.matches(viewer.groupingKey, viewer.usesLocalColumnGroups) != true
 
     /**
      * Whether [key] is known to be ungroupable, i.e. outside [BOARD_GROUP_BY_FORMATS].
@@ -1756,6 +1769,7 @@ class ObjectSetViewModel(
                 val relations = objectState.dataViewContent.relationLinks.mapNotNull {
                     storeOfRelations.getByKey(it.key)
                 }
+                val axes = viewer?.takeIf { it.type == DVViewerType.BOARD }?.let { boardAxes(it) }
                 val render = viewer?.render(
                     coverImageHashProvider = coverImageHashProvider,
                     builder = urlBuilder,
@@ -1767,13 +1781,13 @@ class ObjectSetViewModel(
                     fieldParser = fieldParser,
                     storeOfObjectTypes = storeOfObjectTypes,
                     stringResourceProvider = stringResourceProvider,
-                    boardAxes = if (viewer.type == DVViewerType.BOARD) boardAxes(viewer) else null,
+                    boardAxes = axes,
                     boardLaneIds = boardProjection.value,
                     boardAxisObjects = boardAxisObjects.value,
                     canMoveBoardCards = isOwnerOrEditor,
                     boardGroupOptions = boardGroupOptions.value,
                     boardGroupOrder = groupOrderForView(objectState, viewer?.id),
-                    boardGroups = boardGroups.value.orEmpty(),
+                    boardGroups = boardGroupsFor(axes).orEmpty(),
                     boardRecordsByColumn = boardRecords.value.mapValues { it.value.ids },
                     boardCountsByColumn = boardRecords.value.mapValues { it.value.total },
                     kanbanEnabled = isKanbanEnabled.value
@@ -1854,6 +1868,7 @@ class ObjectSetViewModel(
                 val relations = objectState.dataViewContent.relationLinks.mapNotNull {
                     storeOfRelations.getByKey(it.key)
                 }
+                val axes = viewer?.takeIf { it.type == DVViewerType.BOARD }?.let { boardAxes(it) }
                 val render = viewer?.render(
                     coverImageHashProvider = coverImageHashProvider,
                     builder = urlBuilder,
@@ -1865,13 +1880,13 @@ class ObjectSetViewModel(
                     fieldParser = fieldParser,
                     storeOfObjectTypes = storeOfObjectTypes,
                     stringResourceProvider = stringResourceProvider,
-                    boardAxes = if (viewer.type == DVViewerType.BOARD) boardAxes(viewer) else null,
+                    boardAxes = axes,
                     boardLaneIds = boardProjection.value,
                     boardAxisObjects = boardAxisObjects.value,
                     canMoveBoardCards = isOwnerOrEditor,
                     boardGroupOptions = boardGroupOptions.value,
                     boardGroupOrder = groupOrderForView(objectState, viewer?.id),
-                    boardGroups = boardGroups.value.orEmpty(),
+                    boardGroups = boardGroupsFor(axes).orEmpty(),
                     boardRecordsByColumn = boardRecords.value.mapValues { it.value.ids },
                     boardCountsByColumn = boardRecords.value.mapValues { it.value.total },
                     kanbanEnabled = isKanbanEnabled.value
@@ -1923,6 +1938,7 @@ class ObjectSetViewModel(
     ): Viewer? {
         return dvViewer?.let {
             val objectOrderIds = objectState.getObjectOrderIds(dvViewer.id)
+            val axes = if (it.type == DVViewerType.BOARD) boardAxes(it) else null
             it.render(
                 coverImageHashProvider = coverImageHashProvider,
                 builder = urlBuilder,
@@ -1935,13 +1951,13 @@ class ObjectSetViewModel(
                 fieldParser = fieldParser,
                 storeOfObjectTypes = storeOfObjectTypes,
                 stringResourceProvider = stringResourceProvider,
-                boardAxes = if (it.type == DVViewerType.BOARD) boardAxes(it) else null,
+                boardAxes = axes,
                 boardLaneIds = boardProjection.value,
                 boardAxisObjects = boardAxisObjects.value,
                 canMoveBoardCards = isOwnerOrEditor,
                 boardGroupOptions = boardGroupOptions.value,
                 boardGroupOrder = groupOrderForView(objectState, it.id),
-                boardGroups = boardGroups.value.orEmpty(),
+                boardGroups = boardGroupsFor(axes).orEmpty(),
                 boardRecordsByColumn = boardRecords.value.mapValues { entry -> entry.value.ids },
                 boardCountsByColumn = boardRecords.value.mapValues { entry -> entry.value.total },
                 kanbanEnabled = isKanbanEnabled.value
@@ -2487,24 +2503,11 @@ class ObjectSetViewModel(
         }
         val state = stateReducer.state.value.dataViewState() ?: return
         val viewer = state.viewerByIdOrFirst(session.currentViewerId.value) ?: return
-        val groupRelationKey = viewer.groupRelationKey
-        if (groupRelationKey.isNullOrEmpty()) {
-            Timber.e("onBoardCardDropped: active viewer has no group relation key")
-            return
-        }
-        val groups = boardGroups.value.orEmpty()
-        if (groups.isEmpty()) {
-            // Columns aren't backed by the authoritative backend group set yet (client-side
-            // fallback render). A column id may be an option id there but a group hash once
-            // loaded, so refuse the write rather than risk persisting a hash as an option id.
-            Timber.w("onBoardCardDropped: board groups not loaded; ignoring move")
-            return
-        }
-        if (groups.any { it.value is DataViewGroup.Value.Link }) {
-            onBoardCardMovedBetweenCells(cardId, sourceColumnId, targetColumnId, null, null, add = false)
-            return
-        }
         viewModelScope.launch {
+            val axes = boardAxes(viewer)
+            val groupRelationKey = axes.column?.key ?: return@launch
+            val groups = boardGroupsFor(axes).orEmpty()
+            if (groups.isEmpty() || axes.usesLocalColumns || axes.lane != null) return@launch
             val move = computeBoardCardMove(
                 format = storeOfRelations.getByKey(groupRelationKey)?.format,
                 currentValue = currentGroupValueIds(cardId, groupRelationKey),
@@ -2564,7 +2567,7 @@ class ObjectSetViewModel(
                     ) != viewer || !isOwnerOrEditor) return@withLock
                 val axes = boardAxes(viewer)
                 val column = axes.column ?: return@withLock
-                val groups = boardGroups.value.orEmpty()
+                val groups = boardGroupsFor(axes).orEmpty()
                 if (groups.isEmpty() || sourceColumnId !in boardColumnIds(groups) ||
                     targetColumnId !in boardColumnIds(groups)) return@withLock
                 val record = objectStore.get(cardId)?.takeIf { it.isValid } ?: return@withLock
@@ -2667,10 +2670,11 @@ class ObjectSetViewModel(
         viewModelScope.launch {
             try {
                 val axes = boardAxes(viewer)
-                val groups = boardGroups.value.orEmpty()
+                val groups = boardGroupsFor(axes).orEmpty()
                 val extraPrefilled = mutableMapOf<Key, Any?>()
                 val column = axes.column
-                if (column != null && !column.isReadOnly && groups.isNotEmpty()) {
+                if (column != null && groups.isEmpty()) return@launch
+                if (column != null && !column.isReadOnly) {
                     if (columnId !in boardColumnIds(groups)) return@launch
                     val target = groups.firstOrNull { it.id == columnId }?.value
                     val change = when (target) {
@@ -2745,15 +2749,14 @@ class ObjectSetViewModel(
             toast(NOT_ALLOWED)
             return
         }
-        if (boardGroups.value.isNullOrEmpty()) {
-            // Mirror onBoardCardDropped: only persist order keyed by the authoritative
-            // backend group id, never the client-fallback column (option) id.
-            Timber.w("onBoardCardReordered: board groups not loaded; ignoring reorder")
-            return
-        }
         val state = stateReducer.state.value.dataViewState() ?: return
         val viewer = state.viewerByIdOrFirst(session.currentViewerId.value) ?: return
         viewModelScope.launch {
+            val axes = boardAxes(viewer)
+            val groups = boardGroupsFor(axes).orEmpty()
+            if (axes.usesLocalColumns || axes.lane != null || columnId !in boardColumnIds(groups)) {
+                return@launch
+            }
             persistBoardColumnOrder(viewer.id, state.dataViewBlock.id, columnId, orderedCardIds)
         }
     }
@@ -5520,6 +5523,14 @@ if (effectiveType.recommendedLayout == ObjectType.Layout.SET || effectiveType.re
      * with equal fingerprints produce an identical subscription, so cancelling and
      * re-creating it would only waste a middleware round-trip.
      */
+    private data class BoardGroupsSnapshot(
+        val request: BoardGroupRequest,
+        val groups: List<DataViewGroup>
+    ) {
+        fun matches(key: Key?, localColumns: Boolean): Boolean =
+            request.params.relationKey == key && request.localColumns == localColumns
+    }
+
     private data class BoardGroupRequest(
         val params: BoardGroupSubscriptionContainer.Params,
         val format: RelationFormat?,
