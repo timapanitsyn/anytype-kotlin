@@ -75,7 +75,7 @@ class DataviewBoardHarnessTest {
         val review = textBounds("Runtime card review")
         assertEquals("Swimlane labels must remain at the leading edge", secondLane.left, pinnedLane.left)
         assertTrue("Review must appear below its object column header", secondColumn.bottom <= review.top)
-        assertTrue("Review must remain to the right of its swimlane label", pinnedLane.right <= review.left)
+        assertTrue("Review must appear in its object column", review.left < secondColumn.right && secondColumn.left < review.right)
     }
 
     @Test fun repeatedHorizontalSwipeAcceleratesBetweenColumns() = withBoard(0) { scenario ->
