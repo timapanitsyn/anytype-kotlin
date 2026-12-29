@@ -35,6 +35,7 @@ dependencies {
     implementation project(':library-emojifier')
     implementation project(':analytics')
     implementation project(':core-models')
+    implementation 'com.anytypeio.anytype:shared-planning:0.1.0'
     implementation project(':crash-reporting')
 
     implementation libs.kotlin

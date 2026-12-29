@@ -3,6 +3,7 @@ package com.anytypeio.anytype.presentation.sets
 import com.anytypeio.anytype.core_models.DataViewGroup
 import com.anytypeio.anytype.core_models.Id
 import com.anytypeio.anytype.core_models.RelationFormat
+import com.anytypeio.anytype.planning.moveGroupLinks
 
 /**
  * The outcome of dragging a Kanban card from one column to another.
@@ -71,7 +72,7 @@ fun computeBoardCardMove(
             }
             val sourceIds = tagIds(sourceColumnId, sourceGroup)
             val targetIds = if (emptyTarget) emptyList() else tagIds(targetColumnId, targetGroup)
-            BoardCardMove.Write((currentValue - sourceIds.toSet() + targetIds).distinct())
+            BoardCardMove.Write(moveGroupLinks(currentValue, sourceIds, targetIds))
         }
 
         RelationFormat.CHECKBOX -> when {
