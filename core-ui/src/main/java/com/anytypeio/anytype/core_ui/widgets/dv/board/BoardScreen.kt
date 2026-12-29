@@ -135,7 +135,9 @@ internal fun BoardScreen(
                     column.id == dragState.sourceColumnId &&
                         column.cards.any { it.objectId == dragged.objectId }
                 })) currentStopDrag()
-            if (pendingDrop?.isValid(next) == false) pendingDrop = null
+            pendingDrop?.let { drop ->
+                if (!drop.isValid(next) || !drop.canAdd(next)) pendingDrop = null
+            }
         }
         scrollStore.register(scrollKey, null) {
             if (!rowRestored && savedRow != null &&

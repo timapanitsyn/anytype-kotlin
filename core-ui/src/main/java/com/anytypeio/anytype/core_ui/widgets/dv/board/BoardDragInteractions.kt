@@ -44,6 +44,15 @@ import kotlinx.coroutines.CancellationException
 
 internal data class BoardCellAddress(val columnId: Id, val laneId: Id? = null) {
     val key: String get() = laneId?.let { "${it.length}:$it$columnId" } ?: columnId
+
+    companion object {
+        fun fromLaneKey(key: String): BoardCellAddress {
+            val separator = key.indexOf(':')
+            val laneStart = separator + 1
+            val columnStart = laneStart + key.substring(0, separator).toInt()
+            return BoardCellAddress(key.substring(columnStart), key.substring(laneStart, columnStart))
+        }
+    }
 }
 
 internal data class BoardDrop(

@@ -33,6 +33,19 @@ class BoardSwimlanesTest {
     )
 
     @Test
+    fun `a narrow viewport lays out only intersecting columns even far into a large board`() {
+        assertEquals(0..1, visibleBoardColumns(10_000, 0f, 340, 280, 12, 16))
+        assertEquals(1..1, visibleBoardColumns(10_000, 296f, 300, 280, 12, 16))
+        assertEquals(8000..8001, visibleBoardColumns(10_000, 8000 * 292f + 16f, 340, 280, 12, 16))
+    }
+
+    @Test
+    fun `card cell keys preserve both axes including separators in IDs`() {
+        val cell = BoardCellAddress("project:west", "team:one")
+        assertEquals(cell, BoardCellAddress.fromLaneKey(cell.key))
+    }
+
+    @Test
     fun `the same card keeps separate clipped bounds in each cell`() {
         val drag = BoardDragState()
         val secondAppearance = source.copy(laneId = target.laneId)
