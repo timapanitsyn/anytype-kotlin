@@ -12,6 +12,8 @@ data class DataViewGroup(
     sealed class Value {
         data class Status(val id: Id) : Value()
         data class Tag(val ids: List<Id>) : Value()
+        /** A local column driven by single-link membership, including multi-value properties. */
+        data class Link(val id: Id, val format: RelationFormat) : Value()
         data class Checkbox(val checked: Boolean) : Value()
         object Date : Value()
         object Empty : Value()

@@ -103,6 +103,9 @@ interface UserSettingsRepository {
     suspend fun setKanbanEnabled(enabled: Boolean)
     fun observeKanbanEnabled(): Flow<Boolean>
 
+    fun getBoardRelation(scope: String, axis: String): String? = null
+    fun setBoardRelation(scope: String, axis: String, relation: String?) = Unit
+
     suspend fun getFileDownloadLimit(): FileDownloadLimit
     suspend fun setFileDownloadLimit(limit: FileDownloadLimit)
     fun observeFileDownloadLimit(): Flow<FileDownloadLimit>

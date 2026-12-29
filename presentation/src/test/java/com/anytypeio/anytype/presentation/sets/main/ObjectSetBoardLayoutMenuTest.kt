@@ -25,7 +25,11 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.stub
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyBlocking
+import org.mockito.kotlin.verifyNoInteractions
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -138,6 +142,56 @@ class ObjectSetBoardLayoutMenuTest : ObjectSetViewModelTestSetup() {
 
         // Selecting a relation collapses the picker back to the layout widget.
         assertFalse(vm.viewerLayoutWidgetState.value.showGroupByMenu)
+    }
+
+    @Test
+    fun `grouping columns by an object property stores a local override`() = runTest {
+        stubBoardCollection()
+        val vm = givenViewModel()
+        vm.onStart(view = boardViewerId)
+        advanceUntilIdle()
+        vm.openLayoutWidgetOnBoard()
+
+        vm.onViewerLayoutWidgetAction(
+            ViewerLayoutWidgetUi.Action.GroupByUpdate(
+                ViewerLayoutWidgetUi.State.GroupBy(
+                    RelationKey("project"), "Project", RelationFormat.OBJECT, isChecked = false
+                )
+            )
+        )
+        advanceUntilIdle()
+
+        verify(userSettingsRepository).setBoardRelation(
+            argThat { contains(accountId) && contains(defaultSpace) && contains(root) && endsWith(boardViewerId) },
+            eq("column"),
+            eq("project")
+        )
+        verifyNoInteractions(viewerDelegate)
+    }
+
+    @Test
+    fun `choosing and clearing a lane write only the local view setting`() = runTest {
+        stubBoardCollection()
+        val vm = givenViewModel()
+        vm.onStart(view = boardViewerId)
+        advanceUntilIdle()
+        vm.openLayoutWidgetOnBoard()
+        val lane = ViewerLayoutWidgetUi.State.GroupBy(
+            RelationKey("owner"), "Owner", RelationFormat.OBJECT, isChecked = false
+        )
+        vm.viewerLayoutWidgetState.value = vm.viewerLayoutWidgetState.value.copy(laneByItems = listOf(lane))
+
+        vm.onViewerLayoutWidgetAction(ViewerLayoutWidgetUi.Action.LaneByMenu)
+        assertTrue(vm.viewerLayoutWidgetState.value.showLaneByMenu)
+        vm.onViewerLayoutWidgetAction(ViewerLayoutWidgetUi.Action.LaneByUpdate(lane))
+        advanceUntilIdle()
+        assertFalse(vm.viewerLayoutWidgetState.value.showLaneByMenu)
+        vm.onViewerLayoutWidgetAction(ViewerLayoutWidgetUi.Action.LaneByUpdate(null))
+        advanceUntilIdle()
+
+        verify(userSettingsRepository).setBoardRelation(any(), eq("lane"), eq("owner"))
+        verify(userSettingsRepository).setBoardRelation(any(), eq("lane"), isNull())
+        verifyNoInteractions(viewerDelegate)
     }
 
     @Test

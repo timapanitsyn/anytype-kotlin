@@ -215,6 +215,15 @@ private fun ViewerLayoutContent(
                 arrow = painterResource(id = R.drawable.ic_arrow_disclosure_18)
             )
             Divider()
+            ColumnItem(
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp),
+                title = stringResource(id = R.string.board_group_rows_by),
+                value = currentState.laneByItems.firstOrNull { it.isChecked }?.name
+                    ?: stringResource(id = R.string.none),
+                onClick = { action(ViewerLayoutWidgetUi.Action.LaneByMenu) },
+                arrow = painterResource(id = R.drawable.ic_arrow_disclosure_18)
+            )
+            Divider()
             LayoutSwitcherItem(
                 text = stringResource(id = R.string.color_columns),
                 checked = currentState.groupBackgroundColors.toggled,

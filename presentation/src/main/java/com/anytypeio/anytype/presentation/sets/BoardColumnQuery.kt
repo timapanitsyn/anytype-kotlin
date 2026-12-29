@@ -7,18 +7,17 @@ import com.anytypeio.anytype.core_models.Id
 import com.anytypeio.anytype.core_models.Key
 import com.anytypeio.anytype.core_models.RelationFormat
 
+val BOARD_LANE_FORMATS = setOf(RelationFormat.OBJECT, RelationFormat.STATUS, RelationFormat.TAG)
+
 /**
- * The relation formats the backend can build board columns from — the same three [groupValueFilter]
- * below knows how to turn back into record filters.
- *
- * Grouping by anything else fails `ObjectGroupsSubscribe` outright ("get grouper: unsupported
- * relation format"), so a view carrying such a key — a board configured on another client, or one
- * whose relation later changed format — has to be caught before the request is issued (DROID-4555).
+ * Object grouping uses a client-side projection. Native grouping is sent only for supported
+ * properties so a view configured on another client can show the grouping picker on Android.
  */
 val BOARD_GROUP_BY_FORMATS = setOf(
     RelationFormat.STATUS,
     RelationFormat.TAG,
-    RelationFormat.CHECKBOX
+    RelationFormat.CHECKBOX,
+    RelationFormat.OBJECT
 )
 
 /**
@@ -63,6 +62,8 @@ fun boardColumnQueries(
 }
 
 private fun groupValueFilter(key: Key, value: DataViewGroup.Value): DVFilter? = when (value) {
+    is DataViewGroup.Value.Link ->
+        DVFilter(relation = key, relationFormat = value.format, condition = DVFilterCondition.IN, value = listOf(value.id))
     is DataViewGroup.Value.Status ->
         DVFilter(relation = key, condition = DVFilterCondition.IN, value = listOf(value.id))
     is DataViewGroup.Value.Tag ->

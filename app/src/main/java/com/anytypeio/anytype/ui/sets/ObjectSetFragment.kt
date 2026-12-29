@@ -411,6 +411,8 @@ open class ObjectSetFragment :
                 }
                 onColumnLoadMore = { columnId -> vm.onBoardColumnLoadMore(columnId) }
                 onCreateInColumn = { columnId -> vm.onBoardCreateObjectInColumn(columnId) }
+                onCardMovedBetweenCells = vm::onBoardCardMovedBetweenCells
+                onCreateInCell = vm::onBoardCreateObjectInCell
             }
             binding.topToolbar.container.setOnClickListener {
                 WidgetOverlayFragment.show(parentFragmentManager, space)

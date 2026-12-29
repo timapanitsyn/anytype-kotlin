@@ -41,6 +41,9 @@ import com.anytypeio.anytype.presentation.mapper.toView
 import com.anytypeio.anytype.presentation.mapper.toViewerColumns
 import com.anytypeio.anytype.presentation.number.NumberParser
 import com.anytypeio.anytype.presentation.objects.toObjects
+import com.anytypeio.anytype.presentation.sets.BOARD_EMPTY_GROUP_ID
+import com.anytypeio.anytype.presentation.sets.BoardAxes
+import com.anytypeio.anytype.presentation.sets.buildBoardLanes
 import com.anytypeio.anytype.presentation.sets.buildBoardViews
 import com.anytypeio.anytype.presentation.sets.boardColumnIds
 import com.anytypeio.anytype.presentation.sets.buildGalleryViews
@@ -88,7 +91,11 @@ suspend fun DVViewer.render(
     boardGroups: List<DataViewGroup> = emptyList(),
     boardRecordsByColumn: Map<Id, List<Id>> = emptyMap(),
     boardCountsByColumn: Map<Id, Int> = emptyMap(),
-    kanbanEnabled: Boolean = false
+    kanbanEnabled: Boolean = false,
+    boardAxes: BoardAxes? = null,
+    boardLaneIds: Map<Id, Set<Id>> = emptyMap(),
+    boardAxisObjects: Map<Id, ObjectWrapper.Basic> = emptyMap(),
+    canMoveBoardCards: Boolean = true
 ): Viewer {
     return when (type) {
         DVViewerType.GRID -> {
@@ -146,26 +153,50 @@ suspend fun DVViewer.render(
             // Kanban is gated behind an experimental flag; treat it as unsupported when off.
             Viewer.Unsupported(id = id, title = name, type = Viewer.Unsupported.TYPE_KANBAN)
         } else {
+            val column = boardAxes?.column
+            val lane = boardAxes?.lane
+            val localColumns = boardAxes?.usesLocalColumns == true
+            val columns = buildBoardViews(
+                relations = dataViewRelations,
+                urlBuilder = builder,
+                objectStore = store,
+                objectOrders = if (localColumns) emptyList() else objectOrders,
+                storeOfRelations = storeOfRelations,
+                fieldParser = fieldParser,
+                storeOfObjectTypes = storeOfObjectTypes,
+                stringResourceProvider = stringResourceProvider,
+                groupOptions = boardGroupOptions,
+                groupOrder = if (localColumns) null else boardGroupOrder,
+                groups = boardGroups,
+                recordsByColumn = boardRecordsByColumn,
+                countsByColumn = boardCountsByColumn,
+                axisObjects = boardAxisObjects
+            )
             Viewer.Board(
                 id = id,
                 title = name,
-                groupingKey = groupRelationKey,
+                groupingKey = column?.key ?: groupRelationKey,
                 knownColumnIds = boardGroups.takeIf { it.isNotEmpty() }?.let { boardColumnIds(it).toSet() },
-                columns = buildBoardViews(
-                    relations = dataViewRelations,
-                    urlBuilder = builder,
-                    objectStore = store,
-                    objectOrders = objectOrders,
-                    storeOfRelations = storeOfRelations,
-                    fieldParser = fieldParser,
-                    storeOfObjectTypes = storeOfObjectTypes,
-                    stringResourceProvider = stringResourceProvider,
-                    groupOptions = boardGroupOptions,
-                    groupOrder = boardGroupOrder,
-                    groups = boardGroups,
-                    recordsByColumn = boardRecordsByColumn,
-                    countsByColumn = boardCountsByColumn
-                )
+                columns = columns,
+                laneGroupingKey = lane?.key,
+                canAddColumns = localColumns && column?.canAdd == true,
+                canAddRows = lane?.canAdd == true,
+                canMove = canMoveBoardCards && (column?.isReadOnly != true || lane?.isReadOnly == false),
+                usesLocalColumnGroups = localColumns,
+                emptyColumnId = if (boardGroups.any { it.value is DataViewGroup.Value.Checkbox }) null
+                    else boardGroups.firstOrNull { it.value is DataViewGroup.Value.Empty }?.id ?: BOARD_EMPTY_GROUP_ID,
+                lanes = lane?.let {
+                    buildBoardLanes(
+                        axis = it,
+                        columns = columns,
+                        knownIds = boardLaneIds[it.key].orEmpty(),
+                        axisObjects = boardAxisObjects,
+                        groupOptions = boardGroupOptions,
+                        store = store,
+                        urlBuilder = builder,
+                        strings = stringResourceProvider
+                    )
+                }.orEmpty()
             )
         }
 

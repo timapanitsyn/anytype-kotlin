@@ -46,7 +46,7 @@ fun ViewerLayoutGroupByWidget(
 ) {
     val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    if (uiState.showGroupByMenu) {
+    if (uiState.showGroupByMenu || uiState.showLaneByMenu) {
         ModalBottomSheet(
             sheetMaxWidth = contentWidthDp(),
             modifier = Modifier
@@ -71,10 +71,14 @@ private fun ColumnScope.GroupByContent(
     action: (ViewerLayoutWidgetUi.Action) -> Unit,
 ) {
     val lazyListState = rememberLazyListState()
+    val isLanePicker = uiState.showLaneByMenu
+    val options = if (isLanePicker) uiState.laneByItems else uiState.groupByItems
     Spacer(modifier = Modifier.height(12.dp))
     Text(
         modifier = Modifier.align(Alignment.CenterHorizontally),
-        text = stringResource(R.string.view_layout_group_by_widget_title),
+        text = stringResource(
+            if (isLanePicker) R.string.board_group_rows_by else R.string.view_layout_group_by_widget_title
+        ),
         style = Title1,
         color = colorResource(R.color.text_primary)
     )
@@ -84,17 +88,26 @@ private fun ColumnScope.GroupByContent(
             .fillMaxWidth()
             .padding(top = 12.dp)
     ) {
-        items(
-            count = uiState.groupByItems.size,
-            key = { index -> uiState.groupByItems[index].relationKey.key }
-        ) { idx ->
-            val item = uiState.groupByItems[idx]
+        if (isLanePicker) {
+            item {
+                GroupByItem(
+                    text = stringResource(R.string.none),
+                    iconDrawableRes = null,
+                    checked = options.none { it.isChecked }
+                ) { action(ViewerLayoutWidgetUi.Action.LaneByUpdate(null)) }
+            }
+        }
+        items(count = options.size, key = { index -> options[index].relationKey.key }) { idx ->
+            val item = options[idx]
             GroupByItem(
                 text = item.name,
                 iconDrawableRes = item.format.simpleIcon(),
                 checked = item.isChecked
             ) {
-                action(ViewerLayoutWidgetUi.Action.GroupByUpdate(item))
+                action(
+                    if (isLanePicker) ViewerLayoutWidgetUi.Action.LaneByUpdate(item)
+                    else ViewerLayoutWidgetUi.Action.GroupByUpdate(item)
+                )
             }
         }
     }
@@ -104,7 +117,7 @@ private fun ColumnScope.GroupByContent(
 @Composable
 private fun GroupByItem(
     text: String,
-    @DrawableRes iconDrawableRes: Int,
+    @DrawableRes iconDrawableRes: Int?,
     checked: Boolean,
     action: () -> Unit
 ) {
@@ -115,13 +128,13 @@ private fun GroupByItem(
             .height(58.dp)
             .noRippleThrottledClickable { action() }
     ) {
-        Image(
-            modifier = Modifier
-                .wrapContentSize()
-                .align(Alignment.CenterStart),
-            painter = painterResource(id = iconDrawableRes),
-            contentDescription = "Relation format icon"
-        )
+        if (iconDrawableRes != null) {
+            Image(
+                modifier = Modifier.wrapContentSize().align(Alignment.CenterStart),
+                painter = painterResource(id = iconDrawableRes),
+                contentDescription = null
+            )
+        }
         Text(
             modifier = Modifier
                 .padding(start = 34.dp)

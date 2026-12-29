@@ -223,6 +223,12 @@ class UserSettingsDataRepository(private val cache: UserSettingsCache) : UserSet
         return cache.observeKanbanEnabled()
     }
 
+    override fun getBoardRelation(scope: String, axis: String): String? =
+        cache.getBoardRelation(scope, axis)
+
+    override fun setBoardRelation(scope: String, axis: String, relation: String?) =
+        cache.setBoardRelation(scope, axis, relation)
+
     override suspend fun getFileDownloadLimit(): FileDownloadLimit {
         return cache.getFileDownloadLimit()
     }

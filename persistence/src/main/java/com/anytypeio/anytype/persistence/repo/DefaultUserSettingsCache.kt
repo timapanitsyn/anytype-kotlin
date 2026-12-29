@@ -986,6 +986,13 @@ class DefaultUserSettingsCache(
 
     override fun observeKanbanEnabled(): Flow<Boolean> = _kanbanFlow.asStateFlow()
 
+    override fun getBoardRelation(scope: String, axis: String): String? =
+        prefs.getString("prefs.board.$axis.$scope", null)
+
+    override fun setBoardRelation(scope: String, axis: String, relation: String?) {
+        prefs.edit().putString("prefs.board.$axis.$scope", relation).apply()
+    }
+
     override suspend fun getFileDownloadLimit(): FileDownloadLimit =
         FileDownloadLimit.fromStorageKey(prefs.getString(FILE_DOWNLOAD_LIMIT_KEY, null))
 

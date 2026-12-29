@@ -29,7 +29,9 @@ data class ViewerLayoutWidgetUi(
     /** Kanban: groupBackgroundColors — colorize columns by group option color. */
     val groupBackgroundColors: State.Toggle.ColorColumns = State.Toggle.ColorColumns(false),
     /** Kanban: visibility of the nested "Group by" relation picker. */
-    val showGroupByMenu: Boolean = false
+    val showGroupByMenu: Boolean = false,
+    val laneByItems: List<State.GroupBy> = emptyList(),
+    val showLaneByMenu: Boolean = false
 ) {
 
     fun dismiss() = copy(showWidget = false)
@@ -44,7 +46,9 @@ data class ViewerLayoutWidgetUi(
         imagePreviewItems = emptyList(),
         groupByItems = emptyList(),
         groupBackgroundColors = State.Toggle.ColorColumns(false),
-        showGroupByMenu = false
+        showGroupByMenu = false,
+        laneByItems = emptyList(),
+        showLaneByMenu = false
     )
 
     companion object {
@@ -118,19 +122,24 @@ data class ViewerLayoutWidgetUi(
         data class ColorColumns(val toggled: Boolean) : Action()
         data object GroupByMenu : Action()
         data class GroupByUpdate(val item: State.GroupBy) : Action()
+        data object LaneByMenu : Action()
+        data class LaneByUpdate(val item: State.GroupBy?) : Action()
     }
 }
 
 suspend fun ViewerLayoutWidgetUi.updateState(
     viewer: DVViewer,
     storeOfRelations: StoreOfRelations,
-    relationLinks: List<RelationLink>
+    relationLinks: List<RelationLink>,
+    boardAxes: BoardAxes? = null
 ): ViewerLayoutWidgetUi {
     val cardSize = when (viewer.cardSize) {
         Block.Content.DataView.Viewer.Size.SMALL -> ViewerLayoutWidgetUi.State.CardSize.Small
         Block.Content.DataView.Viewer.Size.MEDIUM -> ViewerLayoutWidgetUi.State.CardSize.Small
         Block.Content.DataView.Viewer.Size.LARGE -> ViewerLayoutWidgetUi.State.CardSize.Large
     }
+    val columnKey = boardAxes?.column?.key ?: viewer.groupRelationKey
+    val groups = viewer.getGroupByItems(storeOfRelations, relationLinks, columnKey)
     return this.copy(
         viewer = viewer.id,
         layoutType = viewer.type,
@@ -145,23 +154,22 @@ suspend fun ViewerLayoutWidgetUi.updateState(
         groupBackgroundColors = ViewerLayoutWidgetUi.State.Toggle.ColorColumns(
             viewer.groupBackgroundColors
         ),
-        groupByItems = viewer.getGroupByItems(
-            storeOfRelations = storeOfRelations,
-            relationLinks = relationLinks
-        ),
+        groupByItems = groups,
+        laneByItems = groups.filter { it.format in BOARD_LANE_FORMATS && it.relationKey.key != columnKey }
+            .map { it.copy(isChecked = it.relationKey.key == boardAxes?.lane?.key) },
     )
 }
 
 private suspend fun DVViewer.getGroupByItems(
     storeOfRelations: StoreOfRelations,
-    relationLinks: List<RelationLink>
+    relationLinks: List<RelationLink>,
+    selectedGroupKey: String?
 ): List<ViewerLayoutWidgetUi.State.GroupBy> {
-    val selectedGroupKey = groupRelationKey
     return relationLinks
         .filter { it.format in BOARD_GROUP_BY_FORMATS }
         .mapNotNull { storeOfRelations.getByKey(it.key) }
         .filter { relation ->
-            relation.isValid && relation.isHidden != true && relation.isArchived != true &&
+            relation.isValidToUse &&
                     // Bundled "done" is a system key but a user-facing checkbox desktop
                     // groups by, so allow it through while excluding other system relations.
                     (!relation.key.isSystemKey() || relation.key == Relations.DONE)

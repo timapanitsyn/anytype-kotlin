@@ -140,7 +140,14 @@ sealed class Viewer {
         /** A group id can recur under another relation (for example the empty group). */
         val groupingKey: String? = null,
         /** Includes hidden groups; null while the group subscription has not supplied data. */
-        val knownColumnIds: Set<String>? = null
+        val knownColumnIds: Set<String>? = null,
+        val lanes: List<Lane> = emptyList(),
+        val laneGroupingKey: String? = null,
+        val canAddColumns: Boolean = false,
+        val canAddRows: Boolean = false,
+        val canMove: Boolean = true,
+        val usesLocalColumnGroups: Boolean = false,
+        val emptyColumnId: Id? = null
     ) : Viewer() {
         data class Column(
             val id: String,
@@ -152,7 +159,15 @@ sealed class Viewer {
             /** Total records in this column on the backend (may exceed [cards] when paged). */
             val count: Int = 0,
             /** False before the first per-column record response; zero is not yet a final count. */
-            val hasLoadedRecords: Boolean = true
+            val hasLoadedRecords: Boolean = true,
+            val icon: ObjectIcon? = null
+        )
+        data class Lane(
+            val id: Id,
+            val label: String,
+            val icon: ObjectIcon? = null,
+            val color: String? = null,
+            val cells: Map<Id, List<Card>> = emptyMap()
         )
         data class Card(
             val objectId: Id,

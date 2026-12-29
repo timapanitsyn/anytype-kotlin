@@ -8,8 +8,10 @@ import com.anytypeio.anytype.core_models.ObjectOrder
 import com.anytypeio.anytype.core_models.ViewGroup
 import com.anytypeio.anytype.core_models.ObjectWrapper
 import com.anytypeio.anytype.core_models.Relation
+import com.anytypeio.anytype.core_models.RelationFormat
 import com.anytypeio.anytype.core_models.Relations
 import com.anytypeio.anytype.core_models.StubRelationOptionObject
+import com.anytypeio.anytype.core_models.ui.ObjectIcon
 import com.anytypeio.anytype.domain.config.Gateway
 import com.anytypeio.anytype.domain.debugging.Logger
 import com.anytypeio.anytype.domain.misc.DateProvider
@@ -43,6 +45,48 @@ class BoardViewMapperTest {
         val checkbox = listOf(DataViewGroup("checked", DataViewGroup.Value.Checkbox(true)))
         assertEquals(listOf("checked"), boardColumnIds(checkbox))
         assertTrue(boardColumnIds(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `lane cards keep column order and appear in each matching row`() = runTest {
+        val rowKey = "owner"
+        val store = DefaultObjectStore()
+        store.merge(
+            objects = listOf(
+                ObjectWrapper.Basic(mapOf(Relations.ID to "multi", rowKey to listOf("a", "b", "b"))),
+                ObjectWrapper.Basic(mapOf(Relations.ID to "empty"))
+            ),
+            dependencies = emptyList(),
+            subscriptions = emptyList()
+        )
+        val column = Viewer.Board.Column(
+            id = "project",
+            label = "Project",
+            cards = listOf("multi", "empty").map { id ->
+                Viewer.Board.Card(
+                    objectId = id,
+                    name = id,
+                    icon = ObjectIcon.TypeIcon.Fallback.DEFAULT,
+                    relations = emptyList(),
+                    hideIcon = true
+                )
+            }
+        )
+        val lanes = buildBoardLanes(
+            axis = BoardAxis(rowKey, RelationFormat.OBJECT),
+            columns = listOf(column),
+            knownIds = setOf("a", "b", "not-in-the-page"),
+            axisObjects = emptyMap(),
+            groupOptions = emptyMap(),
+            store = store,
+            urlBuilder = UrlBuilderImpl(gateway),
+            strings = stringResourceProvider
+        ).associateBy { it.id }
+
+        assertEquals(listOf("multi"), lanes["a"]?.cells?.get(column.id)?.map { it.objectId })
+        assertEquals(listOf("multi"), lanes["b"]?.cells?.get(column.id)?.map { it.objectId })
+        assertEquals(listOf("empty"), lanes[BOARD_EMPTY_GROUP_ID]?.cells?.get(column.id)?.map { it.objectId })
+        assertEquals(emptyMap(), lanes["not-in-the-page"]?.cells)
     }
 
     private val defaultSpace = MockDataFactory.randomUuid()

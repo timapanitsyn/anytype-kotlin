@@ -1,5 +1,10 @@
 package com.anytypeio.anytype.planning
 
+fun distinctLinkIds(values: List<String>): List<String> = values.filter(String::isNotBlank).distinct()
+
+fun laneMembership(values: List<String>, emptyId: String): List<String> =
+    distinctLinkIds(values).ifEmpty { listOf(emptyId) }
+
 enum class LinkAction { MOVE, ADD, REMOVE }
 
 fun changeLinks(
