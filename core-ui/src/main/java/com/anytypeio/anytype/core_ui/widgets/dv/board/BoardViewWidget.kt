@@ -48,6 +48,9 @@ class BoardViewWidget @JvmOverloads constructor(
     var onCardClick: (Id) -> Unit = {}
     var onCardMoved: (cardId: Id, sourceColumnId: String, targetColumnId: String, targetOrderedIds: List<Id>?) -> Unit =
         { _, _, _, _ -> }
+    var onCardMovedBetweenCells: (cardId: Id, sourceColumnId: Id, targetColumnId: Id, sourceLaneId: Id?,
+        targetLaneId: Id?, add: Boolean) -> Unit = { _, _, _, _, _, _ -> }
+    var onCreateInCell: (columnId: Id, laneId: Id?) -> Unit = { _, _ -> }
     var onCardReordered: (columnId: String, orderedCardIds: List<Id>) -> Unit = { _, _ -> }
     var onColumnLoadMore: (columnId: String) -> Unit = {}
     var onCreateInColumn: (String) -> Unit = {}
@@ -65,20 +68,40 @@ class BoardViewWidget @JvmOverloads constructor(
         // [BoardScreen] reserves that strip inside each column instead.
         Box(Modifier.fillMaxSize().padding(top = with(LocalDensity.current) { viewportInsetPixels.toDp() })) {
             boardState?.let { current ->
-                key(current.scrollKey()) { BoardScreen(
-                    board = current,
-                    onCardClick = onCardClick,
-                    onCardMoved = onCardMoved,
-                    onCardReordered = onCardReordered,
-                    onColumnLoadMore = onColumnLoadMore,
-                    canCreateObject = canCreateObject,
-                    onCreateInColumn = onCreateInColumn,
-                    scrollCoordinator = scrollCoordinator,
-                    scrollStore = scrollStore,
-                    bottomContentInset = with(LocalDensity.current) { bottomContentInsetPixels.toDp() },
-                    registerDragCancellation = { cancelActiveDrag = it },
-                    registerDragValidation = { validateActiveDrag = it }
-                ) }
+                val bottomInset = with(LocalDensity.current) { bottomContentInsetPixels.toDp() }
+                key(current.scrollKey()) {
+                    if (current.laneGroupingKey != null) {
+                        BoardSwimlanesScreen(
+                            board = current,
+                            onCardClick = onCardClick,
+                            onCardMovedBetweenCells = onCardMovedBetweenCells,
+                            onColumnLoadMore = onColumnLoadMore,
+                            canCreateObject = canCreateObject,
+                            onCreateInCell = onCreateInCell,
+                            coordinator = scrollCoordinator,
+                            registerDragCancellation = { cancelActiveDrag = it },
+                            registerDragValidation = { validateActiveDrag = it },
+                            bottomContentInset = bottomInset
+                        )
+                    } else {
+                        BoardScreen(
+                            board = current,
+                            onCardClick = onCardClick,
+                            onCardMoved = onCardMoved,
+                            onCardMovedBetweenCells = onCardMovedBetweenCells,
+                            onCardReordered = onCardReordered,
+                            onColumnLoadMore = onColumnLoadMore,
+                            canCreateObject = canCreateObject,
+                            onCreateInColumn = onCreateInColumn,
+                            onCreateInCell = onCreateInCell,
+                            scrollCoordinator = scrollCoordinator,
+                            scrollStore = scrollStore,
+                            bottomContentInset = bottomInset,
+                            registerDragCancellation = { cancelActiveDrag = it },
+                            registerDragValidation = { validateActiveDrag = it }
+                        )
+                    }
+                }
             }
         }
     }

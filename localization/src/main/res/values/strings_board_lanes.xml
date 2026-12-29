@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dataview_board_drop_move">Move</string>
+    <string name="dataview_board_drop_add">Add</string>
+    <string name="dataview_board_lane_expanded">Expanded</string>
+    <string name="dataview_board_lane_collapsed">Collapsed</string>
+</resources>

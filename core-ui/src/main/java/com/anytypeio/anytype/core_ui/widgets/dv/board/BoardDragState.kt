@@ -64,16 +64,17 @@ class BoardDragState {
     /** Visible content below the sticky label and above the fixed actions. */
     val cardViewports = mutableStateMapOf<String, Rect>()
     val endInsertionBounds = mutableStateMapOf<String, Rect>()
-    val cardColumns = mutableMapOf<String, String>()
 
-    /** Card bounds in board coordinates, keyed by object id. */
-    val cardBounds = mutableStateMapOf<String, Rect>()
+    /** Each appearance has independent bounds, even if the same object is in several cells. */
+    internal val cardBounds = mutableStateMapOf<BoardCardPosition, Rect>()
 
-    /** Full bounds above remain suitable for sizing the lifted overlay. */
-    fun visibleCardBounds(): Map<String, Rect> = cardBounds.mapNotNull { (id, bounds) ->
-        val viewport = cardColumns[id]?.let(cardViewports::get) ?: return@mapNotNull null
-        clippedBoardCardBounds(bounds, viewport)?.let { id to it }
-    }.toMap()
+    fun visibleCardBounds(cellId: String): Map<String, Rect> {
+        val viewport = cardViewports[cellId] ?: return emptyMap()
+        return cardBounds.mapNotNull { (position, bounds) ->
+            if (position.cellId != cellId) return@mapNotNull null
+            clippedBoardCardBounds(bounds, viewport)?.let { position.cardId to it }
+        }.toMap()
+    }
 
     val isDragging: Boolean get() = draggedCard != null
 
@@ -87,11 +88,11 @@ class BoardDragState {
         verticalAutoScroll = 0
     }
 
-    fun drag(delta: Offset, boardWidth: Int, boardHeight: Int, edge: Float) {
+    fun drag(delta: Offset, boardWidth: Int, edge: Float, verticalViewport: Rect? = null) {
         pointer += delta
         cardTopLeft += delta
         autoScroll = edgeAutoScroll(pointer.x, boardWidth, edge)
-        val viewport = targetColumnId()?.let(cardViewports::get)
+        val viewport = verticalViewport ?: targetColumnId()?.let(cardViewports::get)
         verticalAutoScroll = if (viewport != null) {
             edgeAutoScroll(pointer.y - viewport.top, viewport.height.toInt(), edge)
         } else 0
@@ -109,6 +110,8 @@ class BoardDragState {
         verticalAutoScroll = 0
     }
 }
+
+internal data class BoardCardPosition(val cellId: String, val cardId: String)
 
 internal fun clippedBoardCardBounds(bounds: Rect, viewport: Rect): Rect? {
     val result = bounds.intersect(viewport)

@@ -5,8 +5,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import com.anytypeio.anytype.presentation.sets.model.Viewer
 
 /** Different grouping relations may publish identical column ids, but own separate anchors. */
-internal fun Viewer.Board.scrollKey(): String =
-    groupingKey?.let { "${id.length}:$id$it" } ?: id
+internal fun Viewer.Board.scrollKey(): String {
+    val columnKey = groupingKey?.let { "${id.length}:$id$it" } ?: id
+    return laneGroupingKey?.let { "${columnKey.length}:$columnKey$it:lanes" } ?: columnKey
+}
 
 internal fun boardStructureChanged(previous: Viewer.Board?, next: Viewer.Board): Boolean =
     previous?.scrollKey() != next.scrollKey() ||

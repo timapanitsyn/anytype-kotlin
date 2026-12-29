@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dataview_board_drop_move">Переместить</string>
+    <string name="dataview_board_drop_add">Добавить</string>
+    <string name="dataview_board_lane_expanded">Развёрнута</string>
+    <string name="dataview_board_lane_collapsed">Свёрнута</string>
+</resources>

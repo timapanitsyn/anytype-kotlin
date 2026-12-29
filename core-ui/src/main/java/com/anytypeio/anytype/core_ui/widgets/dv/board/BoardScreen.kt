@@ -5,10 +5,6 @@ import androidx.compose.foundation.gestures.Orientation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.MutatePriority
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
@@ -22,12 +18,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -43,8 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -52,18 +44,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.round
 import androidx.compose.ui.zIndex
 import com.anytypeio.anytype.core_models.Id
 import com.anytypeio.anytype.core_ui.R
@@ -78,10 +65,10 @@ import com.anytypeio.anytype.core_ui.widgets.dv.scroll.MotionOrigin
 import com.anytypeio.anytype.core_ui.widgets.dv.scroll.dataviewBoardTouchObserver
 import com.anytypeio.anytype.core_ui.widgets.dv.scroll.dataviewHeaderScrollEmitter
 
-private val COLUMN_WIDTH = 280.dp
+internal val COLUMN_WIDTH = 280.dp
 
 /** Room for the floating search and create buttons under the last card of a column. */
-private val BOTTOM_CONTROLS_CLEARANCE = 88.dp
+internal val BOTTOM_CONTROLS_CLEARANCE = 88.dp
 
 /**
  * Kanban board with drag-and-drop. Columns are laid out in a horizontally
@@ -103,7 +90,9 @@ internal fun BoardScreen(
     scrollStore: BoardScrollStore = remember { BoardScrollStore() },
     registerDragCancellation: ((() -> Unit) -> Unit) = {},
     registerDragValidation: (((Viewer.Board) -> Unit) -> Unit) = {},
-    bottomContentInset: androidx.compose.ui.unit.Dp = 0.dp
+    bottomContentInset: androidx.compose.ui.unit.Dp = 0.dp,
+    onCardMovedBetweenCells: (Id, Id, Id, Id?, Id?, Boolean) -> Unit = { _, _, _, _, _, _ -> },
+    onCreateInCell: (Id, Id?) -> Unit = { _, _ -> }
 ) {
     val scrollKey = board.scrollKey()
     val dragState = remember(scrollKey) { BoardDragState() }
@@ -126,6 +115,8 @@ internal fun BoardScreen(
     var boardWidth by remember { mutableIntStateOf(0) }
     val currentBoard by rememberUpdatedState(board)
     val currentOnCardMoved by rememberUpdatedState(onCardMoved)
+    val currentOnCardMovedBetweenCells by rememberUpdatedState(onCardMovedBetweenCells)
+    var pendingDrop by remember(scrollKey) { mutableStateOf<BoardDrop?>(null) }
     val currentOnCardReordered by rememberUpdatedState(onCardReordered)
     val currentCoordinator by rememberUpdatedState(scrollCoordinator)
     val stopDrag: () -> Unit = {
@@ -134,13 +125,17 @@ internal fun BoardScreen(
     }
     val currentStopDrag by rememberUpdatedState(stopDrag)
     DisposableEffect(scrollKey, scrollStore) {
-        registerDragCancellation { currentStopDrag() }
+        registerDragCancellation {
+            pendingDrop = null
+            currentStopDrag()
+        }
         registerDragValidation { next ->
             val dragged = dragState.draggedCard
-            if (dragged != null && next.columns.none { column ->
+            if (dragged != null && (!next.canMove || next.columns.none { column ->
                     column.id == dragState.sourceColumnId &&
                         column.cards.any { it.objectId == dragged.objectId }
-                }) currentStopDrag()
+                })) currentStopDrag()
+            if (pendingDrop?.isValid(next) == false) pendingDrop = null
         }
         scrollStore.register(scrollKey, null) {
             if (!rowRestored && savedRow != null &&
@@ -153,12 +148,6 @@ internal fun BoardScreen(
             registerDragValidation {}
             scrollStore.unregister(scrollKey, null)
         }
-    }
-    LaunchedEffect(board.columns, dragState.draggedCard?.objectId) {
-        val dragged = dragState.draggedCard
-        if (dragged != null && board.columns.none { column ->
-                column.id == dragState.sourceColumnId && column.cards.any { it.objectId == dragged.objectId }
-            }) currentStopDrag()
     }
     LaunchedEffect(scrollKey, board.columns.size, savedRow) {
         if (!rowRestored && savedRow != null && board.columns.isNotEmpty() &&
@@ -179,25 +168,32 @@ internal fun BoardScreen(
             val target = dragState.targetColumnId()
             val targetColumn = currentBoard.columns.find { it.id == target }
             if (card != null && source != null && target != null && targetColumn != null) {
-                val visible = dragState.visibleCardBounds()
-                val insertion = boardInsertionIndex(
-                    targetColumn, card.objectId, dragState.pointer, visible,
-                    dragState.cardViewports[target], dragState.endInsertionBounds[target]
-                )
-                val full = targetColumn.hasLoadedRecords && isColumnFullyLoaded(targetColumn.cards.size, targetColumn.count)
-                if (target == source) {
-                    if (full && insertion != null) {
-                        val ids = targetColumn.cards.map { it.objectId }.filter { it != card.objectId }.toMutableList()
-                        ids.add(insertion.coerceIn(0, ids.size), card.objectId)
-                        if (ids != targetColumn.cards.map { it.objectId }) currentOnCardReordered(target, ids)
-                    }
-                } else {
-                    val order = if (full && insertion != null) {
-                        targetColumn.cards.map { it.objectId }.toMutableList().apply {
-                            add(insertion.coerceIn(0, size), card.objectId)
+                val drop = BoardDrop(card.objectId, BoardCellAddress(source), BoardCellAddress(target), dragState.pointer)
+                if (drop.isValid(currentBoard) && drop.canAdd(currentBoard)) {
+                    pendingDrop = drop
+                } else if (drop.isValid(currentBoard) && currentBoard.usesLocalColumnGroups) {
+                    currentOnCardMovedBetweenCells(card.objectId, source, target, null, null, false)
+                } else if (currentBoard.canMove && !currentBoard.usesLocalColumnGroups) {
+                    val visible = dragState.visibleCardBounds(target)
+                    val insertion = boardInsertionIndex(
+                        targetColumn, card.objectId, dragState.pointer, visible,
+                        dragState.cardViewports[target], dragState.endInsertionBounds[target]
+                    )
+                    val full = targetColumn.hasLoadedRecords && isColumnFullyLoaded(targetColumn.cards.size, targetColumn.count)
+                    if (target == source) {
+                        if (full && insertion != null) {
+                            val ids = targetColumn.cards.map { it.objectId }.filter { it != card.objectId }.toMutableList()
+                            ids.add(insertion.coerceIn(0, ids.size), card.objectId)
+                            if (ids != targetColumn.cards.map { it.objectId }) currentOnCardReordered(target, ids)
                         }
-                    } else null
-                    currentOnCardMoved(card.objectId, source, target, order)
+                    } else {
+                        val order = if (full && insertion != null) {
+                            targetColumn.cards.map { it.objectId }.toMutableList().apply {
+                                add(insertion.coerceIn(0, size), card.objectId)
+                            }
+                        } else null
+                        currentOnCardMoved(card.objectId, source, target, order)
+                    }
                 }
             }
         } finally { currentStopDrag() }
@@ -235,40 +231,27 @@ internal fun BoardScreen(
                 boardCoords = it
                 if (boardWidth != it.size.width) boardWidth = it.size.width
             }
-            .pointerInput(Unit) {
-                val edge = 56.dp.toPx()
-                awaitEachGesture {
-                    try {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        if (currentCoordinator == null) currentStopRow()
-                        // Reject labels/gutters/occluded cards BEFORE long-press recognition
-                        // commits automatic consumption. A hold there can still become scroll.
-                        if (findCardAt(down.position, currentBoard.columns, dragState.visibleCardBounds()) == null) {
-                            return@awaitEachGesture
+            .boardCardDrag(
+                state = dragState,
+                canMove = { currentBoard.canMove },
+                beforeHit = { if (currentCoordinator == null) currentStopRow() },
+                hitAt = { point ->
+                    val column = currentBoard.columns.find { dragState.columnBounds[it.id]?.contains(point) == true }
+                    if (column == null) null else {
+                        val hit = findCardAt(point, listOf(column), dragState.visibleCardBounds(column.id))
+                        hit?.let { cardHit ->
+                            val position = BoardCardPosition(cardHit.columnId, cardHit.card.objectId)
+                            dragState.cardBounds[position]?.let { bounds ->
+                                BoardDragHit(cardHit.card, cardHit.columnId, bounds)
+                            }
                         }
-                        val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                        val hit = findCardAt(held.position, currentBoard.columns, dragState.visibleCardBounds())
-                            ?: return@awaitEachGesture
-                        val rect = dragState.cardBounds[hit.card.objectId] ?: return@awaitEachGesture
-                        currentCoordinator?.setBlocked(MotionOrigin.CardDrag, true)
-                        dragState.start(hit.card, hit.columnId, rect.topLeft, held.position,
-                            IntSize(rect.width.roundToInt(), rect.height.roundToInt()))
-                        if (drag(held.id) { change ->
-                                if (dragState.isDragging) {
-                                    dragState.drag(change.positionChange(), boardCoords?.size?.width ?: 0,
-                                        boardCoords?.size?.height ?: 0, edge)
-                                    change.consume()
-                                }
-                            }) {
-                            currentEvent.changes.forEach { if (it.changedToUp()) it.consume() }
-                            if (dragState.isDragging) currentOnDrop()
-                        } else currentStopDrag()
-                    } catch (cancelled: CancellationException) {
-                        currentStopDrag()
-                        throw cancelled
                     }
-                }
-            }
+                },
+                onStart = { currentCoordinator?.setBlocked(MotionOrigin.CardDrag, true) },
+                onMove = { delta, edge -> dragState.drag(delta, boardCoords?.size?.width ?: 0, edge) },
+                onDrop = { currentOnDrop() },
+                onCancel = { currentStopDrag() }
+            )
     ) {
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxWidth().height(12.dp).backgroundInput(scrollCoordinator, scrollKey, !dragState.isDragging))
@@ -315,7 +298,9 @@ internal fun BoardScreen(
                                     onCardClick = onCardClick,
                                     onColumnLoadMore = onColumnLoadMore,
                                     canCreateObject = canCreateObject,
-                                    onCreateInColumn = onCreateInColumn,
+                                    onCreateInColumn = if (board.usesLocalColumnGroups) {
+                                        { columnId -> onCreateInCell(columnId, null) }
+                                    } else onCreateInColumn,
                                     viewerId = scrollKey,
                                     coordinator = scrollCoordinator,
                                     scrollStore = scrollStore,
@@ -336,7 +321,7 @@ internal fun BoardScreen(
                 }
             }
         }
-        if (dragState.isDragging) {
+        if (dragState.isDragging && !board.usesLocalColumnGroups) {
             val target = targetColumnId
             val draggedId = dragState.draggedCard?.objectId
             val column = board.columns.find { it.id == target }
@@ -344,7 +329,7 @@ internal fun BoardScreen(
             if (column != null && colRect != null && draggedId != null && column.hasLoadedRecords && isColumnFullyLoaded(column.cards.size, column.count)) {
                 val pad = with(density) { 8.dp.toPx() }
                 Box(Modifier.zIndex(2f).offset {
-                    val visible = dragState.visibleCardBounds()
+                    val visible = dragState.visibleCardBounds(column.id)
                     val end = target?.let(dragState.endInsertionBounds::get)
                     val insertion = boardInsertionIndex(column, draggedId, dragState.pointer, visible,
                         target?.let(dragState.cardViewports::get), end)
@@ -358,12 +343,14 @@ internal fun BoardScreen(
                     .background(colorResource(R.color.text_primary)))
             }
         }
-        val dragged = dragState.draggedCard
-        if (dragged != null && dragState.cardSize.width > 0) {
-            Box(Modifier.zIndex(3f).offset { dragState.cardTopLeft.round() }
-                .size(with(density) { dragState.cardSize.width.toDp() }, with(density) { dragState.cardSize.height.toDp() })
-                .shadow(8.dp, RoundedCornerShape(8.dp))) {
-                BoardCardItem(dragged, onClick = {}, modifier = Modifier.fillMaxSize().alpha(0.97f))
+        BoardLiftedCard(dragState)
+        pendingDrop?.let { drop ->
+            BoardDropMenu(drop, onDismiss = { pendingDrop = null }) { add ->
+                pendingDrop = null
+                if (drop.isValid(currentBoard) && (!add || drop.canAdd(currentBoard))) {
+                    currentOnCardMovedBetweenCells(drop.cardId, drop.source.columnId, drop.target.columnId,
+                        drop.source.laneId, drop.target.laneId, add)
+                }
             }
         }
     }
@@ -403,7 +390,7 @@ internal fun BoardScreen(
 }
 
 @Composable
-private fun Modifier.backgroundInput(coordinator: DataviewScrollCoordinator?, viewerId: String, enabled: Boolean): Modifier {
+internal fun Modifier.backgroundInput(coordinator: DataviewScrollCoordinator?, viewerId: String, enabled: Boolean): Modifier {
     return if (coordinator != null) dataviewHeaderScrollEmitter(coordinator, viewerId, enabled)
     else scrollable(rememberScrollableState { 0f }, Orientation.Vertical, enabled = enabled)
 }

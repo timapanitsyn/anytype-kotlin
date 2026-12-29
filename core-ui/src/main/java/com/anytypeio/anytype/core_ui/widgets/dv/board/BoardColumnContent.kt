@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
@@ -52,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import com.anytypeio.anytype.core_models.Id
 import com.anytypeio.anytype.core_models.ui.ObjectIcon
 import com.anytypeio.anytype.core_ui.R
-import com.anytypeio.anytype.core_ui.extensions.dark
 import com.anytypeio.anytype.core_ui.extensions.light
 import com.anytypeio.anytype.core_ui.foundation.noRippleThrottledClickable
 import com.anytypeio.anytype.core_ui.views.ButtonSize
@@ -228,10 +226,7 @@ internal fun BoardColumnContent(
                     .padding(top = 8.dp)
                     .padding(horizontal = 4.dp, vertical = 4.dp)
             ) {
-                column.color?.let { color ->
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(dark(color)))
-                    Spacer(Modifier.width(6.dp))
-                }
+                BoardGroupIcon(column.icon, column.color)
                 Text(
                     text = column.label,
                     style = Title2,
@@ -294,34 +289,30 @@ internal fun BoardColumnContent(
 }
 
 @Composable
-private fun BoardCard(
+internal fun BoardCard(
     card: Viewer.Board.Card,
     columnId: String,
     dragState: BoardDragState,
     boardCoordsProvider: () -> LayoutCoordinates?,
-    onCardClick: (Id) -> Unit
+    onCardClick: (Id) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val isBeingDragged = dragState.draggedCard?.objectId == card.objectId
+    val position = BoardCardPosition(columnId, card.objectId)
+    val isBeingDragged = dragState.sourceColumnId == columnId && dragState.draggedCard?.objectId == card.objectId
 
     // Keep the board's hit-test map current; the drag gesture itself lives on the board
     // container (see BoardScreen), so this item can be disposed without killing a drag.
-    DisposableEffect(card.objectId) {
-        dragState.cardColumns[card.objectId] = columnId
-        onDispose {
-            dragState.cardBounds.remove(card.objectId)
-            dragState.cardColumns.remove(card.objectId)
-        }
-    }
+    DisposableEffect(position) { onDispose { dragState.cardBounds.remove(position) } }
 
     BoardCardItem(
         card = card,
         onClick = { onCardClick(card.objectId) },
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .onGloballyPositioned { coords ->
                 val board = boardCoordsProvider()
                 if (board != null && coords.isAttached) {
-                    dragState.cardBounds[card.objectId] = board.localBoundingBoxOf(coords, clipBounds = false)
+                    dragState.cardBounds[position] = board.localBoundingBoxOf(coords, clipBounds = false)
                 }
             }
             .alpha(if (isBeingDragged) 0.4f else 1f)
@@ -333,7 +324,7 @@ private fun BoardCard(
  * new object whose group value matches this column (wired in [BoardColumnContent]).
  */
 @Composable
-private fun BoardAddCardButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun BoardAddCardButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     // Matches Figma "Gallery Card" (node 10521:24257): a card-shaped tile with a centered
     // 24dp plus, white fill, subtle transparent-secondary border, 16dp corners.
     Box(
