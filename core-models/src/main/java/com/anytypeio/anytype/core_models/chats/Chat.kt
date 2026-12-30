@@ -42,7 +42,9 @@ sealed class Chat {
         val replyToMessageId: Id? = null,
         val read: Boolean = false,
         val mentionRead: Boolean = false,
-        val synced: Boolean = false
+        val synced: Boolean = false,
+        val hasMention: Boolean = false,
+        val deleted: Boolean = false
     ) {
         data class Content(
             val text: String = "",

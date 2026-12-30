@@ -1242,7 +1242,9 @@ fun MChatMessage.core(): Chat.Message = Chat.Message(
     } ?: emptyMap(),
     read = read,
     mentionRead = mentionRead,
-    synced = synced
+    synced = synced,
+    hasMention = hasMention,
+    deleted = deleted
 )
 
 fun MChatMessageContent.core(): Chat.Message.Content = Chat.Message.Content(
