@@ -59,6 +59,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import com.anytypeio.anytype.core_models.Block
 import com.anytypeio.anytype.core_models.chats.Chat
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anytypeio.anytype.R
@@ -187,10 +188,16 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
                     }
                     val visible = if (expanded) entries else entries.take(1)
                     val hasDisclosure = entries.size > 1 && state.query.isBlank()
+                    val hasFollowingGroup = index < groups.lastIndex
                     itemsIndexed(visible, key = { _, message -> "message:${message.key}" }) { messageIndex, message ->
                         Column {
-                            val followsWithDisclosure = hasDisclosure && messageIndex == visible.lastIndex
-                            DiscussionFeedEntry(message, state, vm, onMessage, followsWithDisclosure)
+                            val bottomPadding = when {
+                                hasDisclosure && messageIndex == visible.lastIndex -> 0.dp
+                                entries.size == 1 && hasFollowingGroup &&
+                                    state.canReply && state.replyKey != message.key -> 7.dp
+                                else -> 10.dp
+                            }
+                            DiscussionFeedEntry(message, state, vm, onMessage, bottomPadding)
                             if (messageIndex < visible.lastIndex) {
                                 Divider(color = colorResource(CoreR.color.shape_tertiary))
                             }
@@ -198,9 +205,13 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
                     }
                     if (hasDisclosure) {
                         item(key = "footer:$chat") {
-                            // The reply pill is inset 5.dp within its row. Match that gap below the disclosure.
+                            val opticalInset = when {
+                                !state.canReply -> 0.dp
+                                state.replyKey == visible.last().key -> 5.dp
+                                else -> 7.dp
+                            }
                             Row(Modifier.fillMaxWidth().height(32.dp).clickable { vm.expand(chat) }
-                                .padding(bottom = if (state.canReply) 5.dp else 0.dp),
+                                .padding(bottom = opticalInset),
                                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                                 val hidden = entries.size - 1
                                 Text(if (expanded) stringResource(R.string.discussions_feed_collapse) else
@@ -211,7 +222,7 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
                             }
                         }
                     }
-                    if (index < groups.lastIndex) {
+                    if (hasFollowingGroup) {
                         item(key = "separator:$chat") {
                             Divider(color = colorResource(CoreR.color.shape_secondary))
                         }
@@ -231,9 +242,8 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
 
 @Composable
 private fun DiscussionFeedEntry(entry: DiscussionsEntry, state: DiscussionsState, vm: SpaceDiscussionsViewModel,
-    onMessage: (DiscussionsEntry) -> Unit, followsWithDisclosure: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = if (followsWithDisclosure) 0.dp else 10.dp,
-        start = 10.dp, end = 10.dp)) {
+    onMessage: (DiscussionsEntry) -> Unit, bottomPadding: Dp) {
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = bottomPadding, start = 10.dp, end = 10.dp)) {
         ListWidgetObjectIcon(icon = entry.avatar, modifier = Modifier.size(30.dp), iconSize = 30.dp)
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {

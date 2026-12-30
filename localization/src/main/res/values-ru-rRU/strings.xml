@@ -1770,9 +1770,14 @@
     <string name="main_navigation_content_desc_search_button">Кнопка поиска объектов</string>
     <string name="main_navigation_content_desc_create_button">Кнопка создания объекта</string>
     <string name="chat">Чат</string>
-    <string name="discussion_comments">comments</string>
-    <string name="discussion_no_comments">No comments yet</string>
-    <string name="discussion_leave_comment">Leave a comment…</string>
+    <plurals name="discussion_comments">
+        <item quantity="one">%1$d комментарий</item>
+        <item quantity="few">%1$d комментария</item>
+        <item quantity="many">%1$d комментариев</item>
+        <item quantity="other">%1$d комментария</item>
+    </plurals>
+    <string name="discussion_no_comments">Комментариев пока нет</string>
+    <string name="discussion_leave_comment">Оставить комментарий…</string>
     <string name="copy">Копировать</string>
     <string name="copy_text">Скопировать текст</string>
     <string name="copy_plain_text">Копировать обычный текст</string>

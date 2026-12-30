@@ -1731,7 +1731,9 @@
     <string name="main_navigation_content_desc_search_button">Tombol telusuri objek</string>
     <string name="main_navigation_content_desc_create_button">Tombol buat objek</string>
     <string name="chat">Obrolan</string>
-    <string name="discussion_comments">komentar</string>
+    <plurals name="discussion_comments">
+        <item quantity="other">%1$d komentar</item>
+    </plurals>
     <string name="discussion_no_comments">Belum ada komentar</string>
     <string name="discussion_leave_comment">Tinggalkan komentar…</string>
     <string name="copy">Salin</string>

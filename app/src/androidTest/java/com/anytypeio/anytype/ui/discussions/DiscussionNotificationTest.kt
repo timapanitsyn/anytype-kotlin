@@ -1,5 +1,7 @@
 package com.anytypeio.anytype.ui.discussions
 
+import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -26,10 +28,12 @@ import com.anytypeio.anytype.feature_discussions.ui.DiscussionScreen
 import com.anytypeio.anytype.navigation.navigateToPageDiscussion
 import com.anytypeio.anytype.ui.settings.typography
 import com.anytypeio.anytype.ui.vault.VaultFragment
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.anytypeio.anytype.localization.R as LocalizationR
 
 @RunWith(AndroidJUnit4::class)
 class DiscussionNotificationTest {
@@ -75,13 +79,30 @@ class DiscussionNotificationTest {
                 awaitText(TARGET_REPLY_TEXT)
                 awaitText(TASK_TITLE)
                 awaitText("Back")
-                val localization = com.anytypeio.anytype.localization.R.string.discussion_comments
-                awaitText("71 ${context.getString(localization)}")
-                awaitText(context.getString(com.anytypeio.anytype.localization.R.string.discussion_leave_comment))
+                awaitText("71 комментарий")
+                awaitText("Оставить комментарий…")
             } finally {
                 scenario.close()
             }
         }
+    }
+
+    @Test
+    fun nativeDiscussionUsesRussianCommentCountInflection() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext.russian()
+        val resources = context.resources
+        val expected = mapOf(
+            1 to "1 комментарий",
+            2 to "2 комментария",
+            5 to "5 комментариев",
+            11 to "11 комментариев",
+            21 to "21 комментарий",
+            71 to "71 комментарий"
+        )
+        expected.forEach { (count, label) ->
+            assertEquals(label, resources.getQuantityString(LocalizationR.plurals.discussion_comments, count, count))
+        }
+        assertEquals("Комментариев пока нет", context.getString(LocalizationR.string.discussion_no_comments))
     }
 
     private fun awaitText(text: String) = awaitScreenshotNode(text, timeoutMillis = 8_000) {
@@ -117,7 +138,7 @@ class DiscussionNotificationTestFragment : Fragment() {
                 )
             )
         }
-        return ComposeView(requireContext()).apply {
+        return ComposeView(requireContext().russian()).apply {
             setContent {
                 CompositionLocalProvider(LocalActivityResultRegistryOwner provides activity) {
                     MaterialTheme(typography = typography) {
@@ -136,6 +157,10 @@ class DiscussionNotificationTestFragment : Fragment() {
     private fun discussionContent(text: String) =
         DiscussionView.Content(text, listOf(DiscussionView.Content.Part(text)))
 }
+
+private fun Context.russian(): Context = createConfigurationContext(Configuration(resources.configuration).apply {
+    setLocale(Locale.forLanguageTag("ru-RU"))
+})
 
 private const val TASK_TITLE = "Reception fit-out task"
 private const val TARGET_REPLY_ID = "nested-reply-24"

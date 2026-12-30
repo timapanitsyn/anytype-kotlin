@@ -1744,7 +1744,10 @@
     <string name="main_navigation_content_desc_search_button">Botón Buscar objetos</string>
     <string name="main_navigation_content_desc_create_button">Botón Crear objeto</string>
     <string name="chat">Chat</string>
-    <string name="discussion_comments">comentarios</string>
+    <plurals name="discussion_comments">
+        <item quantity="one">%1$d comentario</item>
+        <item quantity="other">%1$d comentarios</item>
+    </plurals>
     <string name="discussion_no_comments">Aún no hay comentarios</string>
     <string name="discussion_leave_comment">Deja un comentario…</string>
     <string name="copy">Copiar</string>

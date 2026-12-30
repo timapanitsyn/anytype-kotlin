@@ -1744,7 +1744,9 @@
     <string name="main_navigation_content_desc_search_button">Nesneleri ara butonu</string>
     <string name="main_navigation_content_desc_create_button">Nesne oluştur butonu</string>
     <string name="chat">Sohbet</string>
-    <string name="discussion_comments">yorum</string>
+    <plurals name="discussion_comments">
+        <item quantity="other">%1$d yorum</item>
+    </plurals>
     <string name="discussion_no_comments">Henüz yorum yok</string>
     <string name="discussion_leave_comment">Yorum bırak…</string>
     <string name="copy">Kopyala</string>

@@ -1730,7 +1730,9 @@
     <string name="main_navigation_content_desc_search_button">搜索对象按钮</string>
     <string name="main_navigation_content_desc_create_button">创建对象按钮</string>
     <string name="chat">聊天</string>
-    <string name="discussion_comments">评论</string>
+    <plurals name="discussion_comments">
+        <item quantity="other">%1$d 评论</item>
+    </plurals>
     <string name="discussion_no_comments">暂无评论</string>
     <string name="discussion_leave_comment">添加评论...</string>
     <string name="copy">拷贝</string>
