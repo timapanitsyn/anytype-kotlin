@@ -60,6 +60,7 @@ def apikeyProperties = new Properties()
 apikeyProperties.load(new FileInputStream(apikeyPropertiesFile))
 
 def useReleaseKeystore = rootProject.file("scripts/release/app-release.jks").exists()
+def kanbanTest = providers.gradleProperty("kanbanTest").map { it.toBoolean() }.getOrElse(false)
 
 def localProperties = new Properties()
 localProperties.with {
@@ -78,6 +79,7 @@ android {
 
     defaultConfig {
         applicationId = config.application_id
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = config.min_sdk
         targetSdk = config.target_sdk
         versionCode getBuildVersionCode()
@@ -92,6 +94,7 @@ android {
         buildConfigField "boolean", "LOG_EDITOR_VIEWMODEL_EVENTS", localProperties.getProperty("LOG_EDITOR_VIEWMODEL_EVENTS", "false")
         buildConfigField "boolean", "LOG_EDITOR_CONTROL_PANEL", localProperties.getProperty("LOG_EDITOR_CONTROL_PANEL", "false")
         buildConfigField "boolean", "ENABLE_STRICT_MODE", "false"
+        buildConfigField "boolean", "PUSH_ENABLED", "true"
         resValue "string", "SENTRY_DSN", config.sentryApiKey
         externalNativeBuild {
             cmake {
@@ -147,7 +150,11 @@ android {
         }
 
         debug {
-            applicationIdSuffix ".dev"
+            applicationIdSuffix kanbanTest ? ".kanbantest" : ".dev"
+            if (kanbanTest) {
+                manifestPlaceholders["appLabel"] = "Anytype Kanban Test"
+                buildConfigField "boolean", "PUSH_ENABLED", "false"
+            }
             debuggable true
             buildConfigField "boolean", "SHOW_CHATS", "true"
             buildConfigField("String", "AMPLITUDE_KEY", apikeyProperties['amplitude.debug'])
@@ -193,6 +200,18 @@ android {
 
     ndkVersion "28.1.13356709"
     namespace 'com.anytypeio.anytype'
+}
+
+if (kanbanTest) {
+    androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+        tasks.named("process${variant.name.capitalize()}GoogleServices") {
+            // The test package has no Firebase client. Keep its outputs separate from normal debug.
+            googleServicesJsonFiles.set([])
+            missingGoogleServicesStrategy.set(com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.IGNORE)
+            outputDirectory.set(layout.buildDirectory.dir("generated/res/google-services/kanbanTest"))
+            gmpAppId.set(layout.buildDirectory.file("gmpAppId/kanbanTest.txt"))
+        }
+    }
 }
 
 dependencies {

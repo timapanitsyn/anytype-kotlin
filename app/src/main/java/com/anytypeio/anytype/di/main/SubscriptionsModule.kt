@@ -1,5 +1,6 @@
 package com.anytypeio.anytype.di.main
 
+import com.anytypeio.anytype.BuildConfig
 import com.anytypeio.anytype.core_utils.di.scope.PerScreen
 import com.anytypeio.anytype.device.DeviceTokenStoringServiceImpl
 import com.anytypeio.anytype.di.main.ConfigModule.DEFAULT_APP_COROUTINE_SCOPE
@@ -440,11 +441,21 @@ object SubscriptionsModule {
         registerDeviceToken: RegisterDeviceToken,
         dispatchers: AppCoroutineDispatchers,
         @Named(DEFAULT_APP_COROUTINE_SCOPE) scope: CoroutineScope
-    ): DeviceTokenStoringService = DeviceTokenStoringServiceImpl(
-        registerDeviceToken = registerDeviceToken,
-        dispatchers = dispatchers,
-        scope = scope
-    )
+    ): DeviceTokenStoringService {
+        if (!BuildConfig.PUSH_ENABLED) {
+            return object : DeviceTokenStoringService {
+                override fun saveToken(token: String) = Unit
+                override fun start() = Unit
+                override fun stop() = Unit
+                override suspend fun getToken(): String? = null
+            }
+        }
+        return DeviceTokenStoringServiceImpl(
+            registerDeviceToken = registerDeviceToken,
+            dispatchers = dispatchers,
+            scope = scope
+        )
+    }
 
     @JvmStatic
     @Provides
