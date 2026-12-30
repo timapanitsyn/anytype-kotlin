@@ -81,6 +81,15 @@ class DiscussionsScreenshotTest {
         awaitText("8 сообщ.")
         awaitText(DiscussionsFixture.taskTitle)
         capture("discussions-02-all.png")
+
+        clickText("Ещё 3 сообщ.")
+        awaitText("В женской раздевалке перепроверила нишу у входа")
+        capture("discussions-06-expanded.png")
+
+        clickText("Отправленные")
+        awaitText("2 сообщ.")
+        awaitText("Передвинуть подвесы ближе к центру стойки.")
+        capture("discussions-07-sent.png")
     }
 
     @Test
@@ -117,7 +126,22 @@ class DiscussionsScreenshotTest {
         assertTrue("The keyboard must be hidden after cancelling a reply", keyboardHidden)
     }
 
-    private fun withFixture(block: (FragmentScenario<DiscussionsScreenshotFragment>) -> Unit) {
+    @Test
+    fun captureSpaceHome() = withFixture(startOnHome = true) {
+        awaitText("Фитнес-клуб")
+        val discussions = Rect().also(awaitText("Обсуждения")::getBoundsInScreen)
+        val bin = Rect().also(awaitText("Корзина")::getBoundsInScreen)
+        assertTrue("Discussions must appear above Bin", discussions.bottom <= bin.top)
+        capture("discussions-05-home.png")
+
+        clickText("Обсуждения")
+        awaitText("Входящие (4)")
+    }
+
+    private fun withFixture(
+        startOnHome: Boolean = false,
+        block: (FragmentScenario<DiscussionsScreenshotFragment>) -> Unit
+    ) {
         val originalLocale = Locale.getDefault()
         val originalFormatLocale = Locale.getDefault(Locale.Category.FORMAT)
         val originalDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY)
@@ -129,6 +153,7 @@ class DiscussionsScreenshotTest {
         Locale.setDefault(russianLocale)
         try {
             val scenario = launchFragmentInContainer<DiscussionsScreenshotFragment>(
+                fragmentArgs = Bundle().apply { putBoolean(START_ON_HOME, startOnHome) },
                 themeResId = R.style.AppTheme
             )
             try {
@@ -224,10 +249,13 @@ class DiscussionsScreenshotTest {
 }
 
 class DiscussionsScreenshotFragment : Fragment() {
+    private var showHome by mutableStateOf(false)
     private var openTask by mutableStateOf(false)
     private var startAtMessage by mutableStateOf<String?>(null)
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
+        val startOnHome = arguments?.getBoolean(START_ON_HOME) == true
+        showHome = startOnHome
         val configuration = Configuration(resources.configuration).apply { setLocale(russianLocale) }
         val localizedContext = requireContext().createConfigurationContext(configuration)
         // Launching the host activity can reset Java's formatting locale from the device configuration.
@@ -252,7 +280,11 @@ class DiscussionsScreenshotFragment : Fragment() {
             setContent {
                 CompositionLocalProvider(LocalActivityResultRegistryOwner provides activity) {
                     MaterialTheme(typography = typography) {
-                        if (openTask) {
+                        if (showHome) {
+                            DiscussionsSpaceHomePreview(
+                                onDiscussionsClicked = { showHome = false }
+                            )
+                        } else if (openTask) {
                             DiscussionScreen(
                                 header = DiscussionHeader(
                                     title = DiscussionsFixture.taskTitle,
@@ -265,7 +297,7 @@ class DiscussionsScreenshotFragment : Fragment() {
                         } else {
                             SpaceDiscussionsScreen(
                                 vm = viewModel,
-                                onBack = { activity.finish() },
+                                onBack = { if (startOnHome) showHome = true else activity.finish() },
                                 onSource = {},
                                 onMessage = { entry ->
                                     if (entry.source.chat == DiscussionsFixture.taskChat) {
@@ -283,6 +315,7 @@ class DiscussionsScreenshotFragment : Fragment() {
 }
 
 private val russianLocale = Locale.forLanguageTag("ru-RU")
+private const val START_ON_HOME = "startOnHome"
 
 private fun createFixtureViewModel(context: Context): SpaceDiscussionsViewModel {
     val fixture = DiscussionsFixture
