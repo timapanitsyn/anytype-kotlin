@@ -5,9 +5,11 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,10 +34,12 @@ import androidx.fragment.app.testing.launchFragmentInContainer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.anytypeio.anytype.R
 import com.anytypeio.anytype.core_models.Command
 import com.anytypeio.anytype.core_models.DVFilter
 import com.anytypeio.anytype.core_models.DVSort
+import com.anytypeio.anytype.core_models.Event
 import com.anytypeio.anytype.core_models.Id
 import com.anytypeio.anytype.core_models.ObjectWrapper
 import com.anytypeio.anytype.core_models.Relations
@@ -64,7 +68,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,13 +84,13 @@ class DiscussionsScreenshotTest {
     @Test
     fun captureSpaceFeed() = withFixture {
         awaitText("Входящие (4)")
-        awaitText("Непрочитанные")
+        awaitText("Фильтр")
         awaitText(DiscussionsFixture.taskTitle)
         capture("discussions-01-inbox.png")
 
         clickText("Все")
-        awaitText("8 сообщ.")
         awaitText(DiscussionsFixture.taskTitle)
+        awaitText("Ещё 3 сообщения")
         capture("discussions-02-all.png")
 
         clickText("Ещё 3 сообщения")
@@ -92,7 +98,6 @@ class DiscussionsScreenshotTest {
         capture("discussions-06-expanded.png")
 
         clickText("Отправленные")
-        awaitText("2 сообщ.")
         awaitText("Передвинуть подвесы ближе к центру стойки.")
         capture("discussions-07-sent.png")
     }
@@ -109,7 +114,7 @@ class DiscussionsScreenshotTest {
 
         // Android can omit the click action for the already selected tab. Measure it once All is selected.
         awaitText(inbox)
-        touchBounds("Непрочитанные", minimumTarget)
+        val filterBounds = touchBounds("Фильтр", minimumTarget)
         touchBounds("Поиск", minimumTarget)
         val sentBounds = touchBounds(sent, minimumTarget)
         touchBounds(all, minimumTarget)
@@ -117,14 +122,18 @@ class DiscussionsScreenshotTest {
         assertTrue("The long object title should have room to wrap", sourceBounds.height() > minimumTarget)
         capture("discussions-08-compact-headings.png")
 
+        tapScreenshotPoint(filterBounds.exactCenterX(), filterBounds.bottom - edgeInset, "Фильтр")
+        awaitText("Все входящие")
+        clickText("Непрочитанные")
+
         tapScreenshotPoint(sentBounds.exactCenterX(), sentBounds.bottom - edgeInset, sent)
-        awaitText("2 сообщ.")
+        awaitText("Передвинуть подвесы ближе к центру стойки.")
         val allBounds = touchBounds(all, minimumTarget)
         tapScreenshotPoint(allBounds.exactCenterX(), allBounds.bottom - edgeInset, all)
-        awaitText("8 сообщ.")
+        awaitText("Ещё 3 сообщения")
         val inboxBounds = touchBounds(inbox, minimumTarget)
         tapScreenshotPoint(inboxBounds.exactCenterX(), inboxBounds.bottom - edgeInset, inbox)
-        awaitText("Непрочитанные")
+        awaitText("Фильтр")
         val currentSource = touchBounds(COMPACT_TASK_TITLE, minimumTarget)
         tapScreenshotPoint(currentSource.right - edgeInset, currentSource.exactCenterY(), COMPACT_TASK_TITLE)
         scenario.onFragment { assertEquals(DiscussionsFixture.taskChat, it.openedSource) }
@@ -143,11 +152,54 @@ class DiscussionsScreenshotTest {
     fun captureQuickReply() = withFixture { scenario ->
         awaitText(DiscussionsFixture.taskUpdate)
         clickText("Ответить")
-        awaitText("Написать ответ…")
+        val field = awaitDraft("")
+        val initialBounds = Rect().also(field::getBoundsInScreen)
+        assertTrue("The quick reply field accepts pasted newlines", field.performAction(
+            AccessibilityNodeInfo.ACTION_SET_TEXT,
+            Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, QUICK_REPLY_DRAFT) }
+        ))
+        val multilineBounds = Rect().also(awaitDraft(QUICK_REPLY_DRAFT)::getBoundsInScreen)
+        assertTrue("The field must grow for a second line", multilineBounds.height() > initialBounds.height())
+        awaitText("Убрать цитату")
         capture("discussions-04-reply.png")
 
-        clickText("Закрыть")
-        awaitText("Ответить")
+        clickText("Убрать цитату")
+        awaitDraft(QUICK_REPLY_DRAFT)
+        capture("discussions-09-reply-detached.png")
+
+        clickText("Отправить")
+        clickText("Отправленные")
+        awaitText("Сняла обмеры у входа.")
+        scenario.onFragment {
+            val sent = it.sentCommands.single()
+            assertEquals(DiscussionsFixture.taskChat, sent.chat)
+            assertNull(sent.message.replyToMessageId)
+            assertEquals(QUICK_REPLY_DRAFT, sent.message.blocks.filterIsInstance<Chat.Message.MessageBlock.Text>().single().text)
+        }
+        clickText("Входящие (4)")
+        awaitText(DiscussionsFixture.taskUpdate)
+    }
+
+    @Test
+    fun tappingQuickReplyQuoteOpensExactTarget() = withFixture { scenario ->
+        awaitText(DiscussionsFixture.taskUpdate)
+        clickText("Ответить")
+        val label = "Открыть исходное сообщение"
+        val quote = awaitScreenshotNode(label, 8_000) { node ->
+            node.actionList.any { it.label?.toString() == label }
+        }
+        val bounds = Rect().also(quote::getBoundsInScreen)
+        tapScreenshotPoint(bounds.exactCenterX(), bounds.exactCenterY(), label)
+        awaitText("4 комментария")
+        scenario.onFragment { assertEquals(DiscussionsFixture.taskMessages.last().id, it.startAtMessage) }
+    }
+
+    @Test
+    fun backClosesQuickReplyAfterKeyboardIsHidden() = withFixture { scenario ->
+        awaitText(DiscussionsFixture.taskUpdate)
+        clickText("Ответить")
+        awaitText("Написать ответ…")
+
         scenario.onFragment { fragment ->
             WindowCompat.getInsetsController(fragment.requireActivity().window, fragment.requireView())
                 .hide(WindowInsetsCompat.Type.ime())
@@ -161,7 +213,9 @@ class DiscussionsScreenshotTest {
             }
             if (!keyboardHidden) SystemClock.sleep(80)
         }
-        assertTrue("The keyboard must be hidden after cancelling a reply", keyboardHidden)
+        assertTrue("The keyboard must be hidden before dismissing the composer", keyboardHidden)
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        awaitText("Ответить")
     }
 
     @Test
@@ -211,6 +265,10 @@ class DiscussionsScreenshotTest {
 
     private fun clickText(text: String) = clickScreenshotNode(awaitText(text), text)
 
+    private fun awaitDraft(text: String) = awaitScreenshotNode("quick reply draft '$text'", 8_000) {
+        it.isEditable && it.text?.toString().orEmpty() == text
+    }
+
     private fun touchBounds(label: String, minimumTarget: Int): Rect {
         val node = generateSequence(awaitText(label)) { it.parent }.firstOrNull { it.isClickable }
             ?: error("No clickable target for '$label'")
@@ -233,8 +291,11 @@ class DiscussionsScreenshotFragment : Fragment() {
         private set
     private var showHome by mutableStateOf(false)
     private var openTask by mutableStateOf(false)
-    private var startAtMessage by mutableStateOf<String?>(null)
+    internal var startAtMessage by mutableStateOf<String?>(null)
+        private set
     private val sourceObjects = MutableStateFlow(DiscussionsFixture.objects)
+    private val postedCommands = MutableStateFlow<List<Command.ChatCommand.AddMessage>>(emptyList())
+    internal val sentCommands: List<Command.ChatCommand.AddMessage> get() = postedCommands.value
 
     internal fun assignTaskTo(ids: List<Id>) {
         sourceObjects.value = DiscussionsFixture.objects.map { obj ->
@@ -271,7 +332,7 @@ class DiscussionsScreenshotFragment : Fragment() {
         val factory = object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return requireNotNull(modelClass.cast(createFixtureViewModel(
-                    context, sourceObjects, arguments?.getBoolean(MEMBERSHIP_FIXTURE) == true
+                    context, sourceObjects, postedCommands, arguments?.getBoolean(MEMBERSHIP_FIXTURE) == true
                 )))
             }
         }
@@ -322,12 +383,14 @@ private val russianLocale = Locale.forLanguageTag("ru-RU")
 private const val START_ON_HOME = "startOnHome"
 private const val COMPACT_HEADERS = "compactHeaders"
 private const val COMPACT_TASK_TITLE = "Уточнить обмеры раздевалок и проверить размеры ниш у входа"
+private const val QUICK_REPLY_DRAFT = "Сняла обмеры у входа.\nПлан обновлю завтра."
 internal const val MEMBERSHIP_FIXTURE = "membershipFixture"
 internal const val ASSIGNED_COMMENT = "Прикрепила ведомость замеров"
 
 private fun createFixtureViewModel(
     context: Context,
     sourceObjects: MutableStateFlow<List<Struct>>,
+    postedCommands: MutableStateFlow<List<Command.ChatCommand.AddMessage>>,
     membershipFixture: Boolean
 ): SpaceDiscussionsViewModel {
     val fixture = DiscussionsFixture
@@ -343,6 +406,8 @@ private fun createFixtureViewModel(
         fixture.messages + (fixture.taskChat to (fixture.taskMessages + assigned + deleted))
     } else fixture.messages
     val repo = object : BlockRepository by mock<BlockRepository>() {
+        private val postedMessages = mutableMapOf<Id, Chat.Message>()
+
         override suspend fun searchObjects(
             space: SpaceId,
             sorts: List<DVSort>,
@@ -362,6 +427,17 @@ private fun createFixtureViewModel(
 
         override suspend fun getChatMessages(command: Command.ChatCommand.GetMessages) =
             Command.ChatCommand.GetMessages.Response(messages.getValue(command.chat))
+
+        override suspend fun addChatMessage(command: Command.ChatCommand.AddMessage): Pair<Id, List<Event.Command.Chats>> {
+            postedCommands.update { it + command }
+            val id = "fixture-sent-${postedCommands.value.size}"
+            postedMessages[id] = command.message.copy(id = id, order = id, creator = fixture.account,
+                createdAt = fixture.taskMessages.last().createdAt + postedCommands.value.size)
+            return id to emptyList()
+        }
+
+        override suspend fun getChatMessagesByIds(command: Command.ChatCommand.GetMessagesByIds): List<Chat.Message> =
+            command.messages.mapNotNull(postedMessages::get)
     }
     val participants = mock<ParticipantSubscriptionContainer>()
     whenever(participants.get()).thenReturn(fixture.participants)

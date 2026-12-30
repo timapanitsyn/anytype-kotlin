@@ -45,7 +45,6 @@ class DiscussionsInboxMembershipTest {
             await("Ещё 1 сообщение")
 
             clickScreenshotNode(await("Отправленные"), "Open Sent")
-            await("2 сообщ.")
             await("Передвинуть подвесы ближе к центру стойки.")
             val root = InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow
             assertFalse("Single-message groups have no disclosure button", hasDisclosure(root))

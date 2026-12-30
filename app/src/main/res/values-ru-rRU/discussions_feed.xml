@@ -15,7 +15,6 @@
     <string name="discussions_feed_all_incoming">Все входящие</string>
     <string name="discussions_feed_search_hint">Поиск по обсуждениям</string>
     <string name="discussions_feed_close">Закрыть</string>
-    <string name="discussions_feed_count">%1$d сообщ.</string>
     <string name="discussions_feed_empty">Нет сообщений</string>
     <string name="discussions_feed_untitled">Без названия</string>
     <string name="discussions_feed_collapse">Свернуть</string>
@@ -33,7 +32,10 @@
     <string name="discussions_feed_attachment">Вложение</string>
     <string name="discussions_feed_reply">Ответить</string>
     <string name="discussions_feed_reply_hint">Написать ответ…</string>
+    <string name="discussions_feed_comment_hint">Написать комментарий…</string>
+    <string name="discussions_feed_open_quote">Открыть исходное сообщение</string>
+    <string name="discussions_feed_detach_quote">Убрать цитату</string>
     <string name="discussions_feed_send">Отправить</string>
-    <string name="discussions_feed_send_error">Не удалось отправить ответ</string>
+    <string name="discussions_feed_send_error">Не удалось отправить сообщение</string>
     <string name="discussions_feed_navigation_error">Не удалось открыть обсуждение</string>
 </resources>

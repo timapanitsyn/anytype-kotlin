@@ -96,6 +96,7 @@ internal data class DiscussionsState(
     val searching: Boolean = false,
     val expanded: Set<Id> = emptySet(),
     val replyKey: String? = null,
+    val replyToMessageId: Id? = null,
     val draft: String = "",
     val sending: Boolean = false,
     val loading: Boolean = true,
@@ -453,11 +454,18 @@ internal class SpaceDiscussionsViewModel(
     private fun saveRead() { prefs.edit().putStringSet(scopeKey + "read", overrides.map { (key, read) ->
         (if (read) "1" else "0") + key }.toSet()).apply() }
     fun reply(entry: DiscussionsEntry) {
-        if (!_state.value.sending) _state.value = _state.value.copy(replyKey = entry.key, draft = "", sendFailed = false)
+        if (!_state.value.sending) _state.value = _state.value.copy(
+            replyKey = entry.key, replyToMessageId = entry.message.id, draft = "", sendFailed = false
+        )
     }
-    fun draft(text: String) { _state.value = _state.value.copy(draft = text.replace("\n", " ")) }
+    fun draft(text: String) { _state.value = _state.value.copy(draft = text) }
+    fun detachReply() {
+        if (!_state.value.sending) _state.value = _state.value.copy(replyToMessageId = null, sendFailed = false)
+    }
     fun cancelReply() {
-        if (!_state.value.sending) _state.value = _state.value.copy(replyKey = null, draft = "", sendFailed = false)
+        if (!_state.value.sending) _state.value = _state.value.copy(
+            replyKey = null, replyToMessageId = null, draft = "", sendFailed = false
+        )
     }
     fun send() {
         val current = _state.value
@@ -467,15 +475,18 @@ internal class SpaceDiscussionsViewModel(
         _state.value = current.copy(sending = true, sendFailed = false)
         viewModelScope.launch {
             try {
-                val message = if (entry.source.discussion) Chat.Message.newWithBlocks(text, replyToMessageId = entry.message.id, marks = emptyList())
-                else Chat.Message.new(text, replyToMessageId = entry.message.id, marks = emptyList())
+                val message = if (entry.source.discussion) {
+                    Chat.Message.newWithBlocks(text, replyToMessageId = current.replyToMessageId, marks = emptyList())
+                } else {
+                    Chat.Message.new(text, replyToMessageId = current.replyToMessageId, marks = emptyList())
+                }
                 val (id, events) = withContext(io) { repo.addChatMessage(Command.ChatCommand.AddMessage(entry.source.chat, message)) }
                 applyEvents(entry.source.chat, events)
                 // The backend can return an id before a subscription event arrives.
                 // Delivery is confirmed. Clear the draft before trying optional readback:
                 // a readback failure must never allow resending an already delivered message.
-                _state.value = _state.value.copy(sending = false, replyKey = null, draft = "")
-                mark(entry)
+                _state.value = _state.value.copy(sending = false, replyKey = null, replyToMessageId = null, draft = "")
+                if (current.replyToMessageId != null) mark(entry)
                 if (messages[entry.source.chat]?.containsKey(id) != true) {
                     try {
                         val sent = withContext(io) { repo.getChatMessagesByIds(Command.ChatCommand.GetMessagesByIds(entry.source.chat, listOf(id))) }
