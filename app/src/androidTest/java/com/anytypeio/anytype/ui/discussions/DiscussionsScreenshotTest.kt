@@ -31,6 +31,7 @@ import com.anytypeio.anytype.core_models.Command
 import com.anytypeio.anytype.core_models.DVFilter
 import com.anytypeio.anytype.core_models.DVSort
 import com.anytypeio.anytype.core_models.Id
+import com.anytypeio.anytype.core_models.ObjectWrapper
 import com.anytypeio.anytype.core_models.Relations
 import com.anytypeio.anytype.core_models.Struct
 import com.anytypeio.anytype.core_models.UrlBuilder
@@ -43,6 +44,8 @@ import com.anytypeio.anytype.domain.block.repo.BlockRepository
 import com.anytypeio.anytype.domain.chats.ChatEventChannel
 import com.anytypeio.anytype.domain.chats.ChatsDetailsSubscriptionContainer
 import com.anytypeio.anytype.domain.config.ConfigStorage
+import com.anytypeio.anytype.domain.library.StoreSearchParams
+import com.anytypeio.anytype.domain.library.StorelessSubscriptionContainer
 import com.anytypeio.anytype.domain.multiplayer.ParticipantSubscriptionContainer
 import com.anytypeio.anytype.domain.multiplayer.UserPermissionProvider
 import com.anytypeio.anytype.feature_discussions.presentation.DiscussionHeader
@@ -50,12 +53,15 @@ import com.anytypeio.anytype.feature_discussions.ui.DiscussionScreen
 import com.anytypeio.anytype.ui.settings.typography
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
 import com.anytypeio.anytype.core_ui.R as CoreR
 
@@ -73,7 +79,7 @@ class DiscussionsScreenshotTest {
         awaitText(DiscussionsFixture.taskTitle)
         capture("discussions-02-all.png")
 
-        clickText("Ещё 3 сообщ.")
+        clickText("Ещё 3 сообщения")
         awaitText("В женской раздевалке перепроверила нишу у входа")
         capture("discussions-06-expanded.png")
 
@@ -171,6 +177,14 @@ class DiscussionsScreenshotFragment : Fragment() {
     private var showHome by mutableStateOf(false)
     private var openTask by mutableStateOf(false)
     private var startAtMessage by mutableStateOf<String?>(null)
+    private val sourceObjects = MutableStateFlow(DiscussionsFixture.objects)
+
+    internal fun assignTaskTo(ids: List<Id>) {
+        sourceObjects.value = DiscussionsFixture.objects.map { obj ->
+            if (obj[Relations.DISCUSSION_ID] == DiscussionsFixture.taskChat) obj + ("assignee" to ids)
+            else obj
+        }
+    }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val startOnHome = arguments?.getBoolean(START_ON_HOME) == true
@@ -191,7 +205,9 @@ class DiscussionsScreenshotFragment : Fragment() {
         val context = requireContext()
         val factory = object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return requireNotNull(modelClass.cast(createFixtureViewModel(context)))
+                return requireNotNull(modelClass.cast(createFixtureViewModel(
+                    context, sourceObjects, arguments?.getBoolean(MEMBERSHIP_FIXTURE) == true
+                )))
             }
         }
         val viewModel = ViewModelProvider(this, factory)[SpaceDiscussionsViewModel::class.java]
@@ -235,9 +251,26 @@ class DiscussionsScreenshotFragment : Fragment() {
 
 private val russianLocale = Locale.forLanguageTag("ru-RU")
 private const val START_ON_HOME = "startOnHome"
+internal const val MEMBERSHIP_FIXTURE = "membershipFixture"
+internal const val ASSIGNED_COMMENT = "Прикрепила ведомость замеров"
 
-private fun createFixtureViewModel(context: Context): SpaceDiscussionsViewModel {
+private fun createFixtureViewModel(
+    context: Context,
+    sourceObjects: MutableStateFlow<List<Struct>>,
+    membershipFixture: Boolean
+): SpaceDiscussionsViewModel {
     val fixture = DiscussionsFixture
+    val messages = if (membershipFixture) {
+        val latest = fixture.taskMessages.last()
+        val assigned = latest.copy(
+            id = "assigned-comment",
+            order = "assigned-comment",
+            createdAt = latest.createdAt + 1,
+            content = Chat.Message.Content(text = ASSIGNED_COMMENT)
+        )
+        val deleted = assigned.copy(id = "deleted-comment", createdAt = assigned.createdAt + 1, deleted = true)
+        fixture.messages + (fixture.taskChat to (fixture.taskMessages + assigned + deleted))
+    } else fixture.messages
     val repo = object : BlockRepository by mock<BlockRepository>() {
         override suspend fun searchObjects(
             space: SpaceId,
@@ -250,14 +283,14 @@ private fun createFixtureViewModel(context: Context): SpaceDiscussionsViewModel 
         ): List<Struct> {
             check(space == fixture.space)
             return when (filters.single().relation) {
-                Relations.DISCUSSION_ID -> fixture.objects
+                Relations.DISCUSSION_ID -> sourceObjects.value
                 Relations.LAYOUT -> fixture.chats
                 else -> emptyList()
             }
         }
 
         override suspend fun getChatMessages(command: Command.ChatCommand.GetMessages) =
-            Command.ChatCommand.GetMessages.Response(fixture.messages.getValue(command.chat))
+            Command.ChatCommand.GetMessages.Response(messages.getValue(command.chat))
     }
     val participants = mock<ParticipantSubscriptionContainer>()
     whenever(participants.get()).thenReturn(fixture.participants)
@@ -271,7 +304,15 @@ private fun createFixtureViewModel(context: Context): SpaceDiscussionsViewModel 
     val config = mock<ConfigStorage>()
     whenever(config.getAccountId()).thenReturn(fixture.account)
     val dependencies = mock<SearchV2Dependencies>()
+    val sourceSubscription = mock<StorelessSubscriptionContainer>()
+    whenever(sourceSubscription.subscribe(any<StoreSearchParams>())).thenAnswer {
+        val params = it.getArgument<StoreSearchParams>(0)
+        check(params.space == fixture.space)
+        check(params.keys.containsAll(listOf("createdBy", Relations.CREATOR, "assignee")))
+        sourceObjects.map { records -> records.map { record -> ObjectWrapper.Basic(record) } }
+    }
     whenever(dependencies.repo()).thenReturn(repo)
+    whenever(dependencies.storelessSubscriptionContainer()).thenReturn(sourceSubscription)
     whenever(dependencies.configStorage()).thenReturn(config)
     whenever(dependencies.dispatchers()).thenReturn(
         AppCoroutineDispatchers(Dispatchers.IO, Dispatchers.Default, Dispatchers.Main)

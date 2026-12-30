@@ -7,6 +7,7 @@ import com.anytypeio.anytype.core_models.Relations
 import com.anytypeio.anytype.core_models.Struct
 import com.anytypeio.anytype.core_models.chats.Chat
 import com.anytypeio.anytype.core_models.primitives.SpaceId
+import com.anytypeio.anytype.domain.multiplayer.GetCurrentParticipantId
 import com.anytypeio.anytype.feature_discussions.presentation.DiscussionView
 import java.time.Instant
 import java.time.LocalDateTime
@@ -32,7 +33,7 @@ internal object DiscussionsFixture {
     val participants = people.values.map { person ->
         ObjectWrapper.SpaceMember(
             mapOf(
-                Relations.ID to "member-${person.id}",
+                Relations.ID to GetCurrentParticipantId.participantId(space, person.id),
                 Relations.IDENTITY to person.id,
                 Relations.NAME to person.name,
                 Relations.SPACE_ID to space.id
@@ -128,7 +129,7 @@ internal object DiscussionsFixture {
         val marks = if (mentionsViewer) listOf(
             Block.Content.Text.Mark(
                 type = Block.Content.Text.Mark.Type.MENTION,
-                param = account,
+                param = GetCurrentParticipantId.participantId(space, account),
                 range = 0..ilya.name.length + 1
             )
         ) else emptyList()

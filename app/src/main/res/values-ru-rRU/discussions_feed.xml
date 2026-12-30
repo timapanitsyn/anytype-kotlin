@@ -6,6 +6,9 @@
     <string name="discussions_feed_filter">Фильтр</string>
     <string name="discussions_feed_mark_all">Отметить все прочитанными</string>
     <string name="discussions_feed_inbox">Входящие</string>
+    <string name="discussions_feed_inbox_hint">Упоминания, ответы вам и комментарии к объектам, которые вы создали или за которые отвечаете</string>
+    <string name="discussions_feed_inbox_empty">Нет обсуждений, адресованных вам</string>
+    <string name="discussions_feed_unread_empty">Нет непрочитанных обсуждений</string>
     <string name="discussions_feed_sent">Отправленные</string>
     <string name="discussions_feed_all">Все</string>
     <string name="discussions_feed_unread">Непрочитанные</string>
@@ -16,7 +19,12 @@
     <string name="discussions_feed_empty">Нет сообщений</string>
     <string name="discussions_feed_untitled">Без названия</string>
     <string name="discussions_feed_collapse">Свернуть</string>
-    <string name="discussions_feed_more">Ещё %1$d сообщ.</string>
+    <plurals name="discussions_feed_more">
+        <item quantity="one">Ещё %1$d сообщение</item>
+        <item quantity="few">Ещё %1$d сообщения</item>
+        <item quantity="many">Ещё %1$d сообщений</item>
+        <item quantity="other">Ещё %1$d сообщения</item>
+    </plurals>
     <string name="discussions_feed_retry">Не удалось загрузить все обсуждения. Повторить.</string>
     <string name="discussions_feed_you">Вы</string>
     <string name="discussions_feed_unknown">Неизвестный автор</string>

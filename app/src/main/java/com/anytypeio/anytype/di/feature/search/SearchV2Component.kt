@@ -9,6 +9,7 @@ import com.anytypeio.anytype.domain.block.repo.BlockRepository
 import com.anytypeio.anytype.domain.chats.ChatsDetailsSubscriptionContainer
 import com.anytypeio.anytype.domain.config.ConfigStorage
 import com.anytypeio.anytype.domain.config.UserSettingsRepository
+import com.anytypeio.anytype.domain.library.StorelessSubscriptionContainer
 import com.anytypeio.anytype.domain.multiplayer.ParticipantSubscriptionContainer
 import com.anytypeio.anytype.domain.multiplayer.SpaceViewSubscriptionContainer
 import com.anytypeio.anytype.domain.multiplayer.UserPermissionProvider
@@ -85,6 +86,7 @@ interface SearchV2Dependencies : ComponentDependencies {
     fun spaceViews(): SpaceViewSubscriptionContainer
     fun participants(): ParticipantSubscriptionContainer
     fun chatsDetails(): ChatsDetailsSubscriptionContainer
+    fun storelessSubscriptionContainer(): StorelessSubscriptionContainer
     fun chatEventChannel(): com.anytypeio.anytype.domain.chats.ChatEventChannel
     fun crossSpaceObjectTypes(): CrossSpaceObjectTypesContainer
     fun storeOfObjectTypes(): StoreOfObjectTypes

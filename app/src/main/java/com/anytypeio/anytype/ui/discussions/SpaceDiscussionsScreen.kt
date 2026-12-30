@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,7 +48,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -112,10 +115,14 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
                     DiscussionsTab.SENT -> R.string.discussions_feed_sent
                     DiscussionsTab.ALL -> R.string.discussions_feed_all
                 })
+                val inboxHint = if (tab == DiscussionsTab.INBOX) {
+                    val hint = stringResource(R.string.discussions_feed_inbox_hint)
+                    Modifier.semantics { stateDescription = hint }
+                } else Modifier
                 Text(if (tab == DiscussionsTab.INBOX && state.unreadCount > 0) "$name (${state.unreadCount})" else name,
                     style = Title2, maxLines = 1,
                     color = colorResource(if (tab == state.tab) CoreR.color.glyph_button else CoreR.color.glyph_active),
-                    modifier = Modifier.clickable { vm.tab(tab) }.padding(vertical = 10.dp))
+                    modifier = Modifier.clickable { vm.tab(tab) }.then(inboxHint).padding(vertical = 10.dp))
             }
         }
         if (state.searching) {
@@ -149,12 +156,17 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
                 color = colorResource(CoreR.color.text_secondary))
         }
         if (groups.isEmpty() && !state.loading && !state.failed) {
+            val empty = when {
+                state.query.isNotBlank() || state.tab != DiscussionsTab.INBOX -> R.string.discussions_feed_empty
+                state.unreadOnly -> R.string.discussions_feed_unread_empty
+                else -> R.string.discussions_feed_inbox_empty
+            }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.discussions_feed_empty), style = BodyCalloutRegular, color = colorResource(CoreR.color.text_secondary))
+                Text(stringResource(empty), style = BodyCalloutRegular, color = colorResource(CoreR.color.text_secondary))
             }
         } else {
             LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
-                groups.forEach { entries ->
+                groups.forEachIndexed { index, entries ->
                     val entry = entries.first()
                     val chat = entry.source.chat
                     val expanded = chat in state.expanded || state.query.isNotBlank()
@@ -174,25 +186,34 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
                         }
                     }
                     val visible = if (expanded) entries else entries.take(1)
-                    items(visible, key = { "message:${it.key}" }) { message ->
+                    val hasDisclosure = entries.size > 1 && state.query.isBlank()
+                    itemsIndexed(visible, key = { _, message -> "message:${message.key}" }) { messageIndex, message ->
                         Column {
-                            DiscussionFeedEntry(message, state, vm, onMessage)
-                            Divider(color = colorResource(CoreR.color.shape_tertiary))
+                            val followsWithDisclosure = hasDisclosure && messageIndex == visible.lastIndex
+                            DiscussionFeedEntry(message, state, vm, onMessage, followsWithDisclosure)
+                            if (messageIndex < visible.lastIndex) {
+                                Divider(color = colorResource(CoreR.color.shape_tertiary))
+                            }
                         }
                     }
-                    item(key = "footer:$chat") {
-                        Column {
-                            if (entries.size > 1 && state.query.isBlank()) {
-                                Row(Modifier.fillMaxWidth().height(37.dp).clickable { vm.expand(chat) },
-                                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (expanded) stringResource(R.string.discussions_feed_collapse) else
-                                        stringResource(R.string.discussions_feed_more, entries.size - 1), style = Caption1Regular,
-                                        color = colorResource(CoreR.color.text_secondary))
-                                    Icon(painterResource(if (expanded) R.drawable.ic_discussions_up else R.drawable.ic_discussions_down),
-                                        null, Modifier.size(16.dp), colorResource(CoreR.color.glyph_active))
-                                }
+                    if (hasDisclosure) {
+                        item(key = "footer:$chat") {
+                            // The reply pill is inset 5.dp within its row. Match that gap below the disclosure.
+                            Row(Modifier.fillMaxWidth().height(32.dp).clickable { vm.expand(chat) }
+                                .padding(bottom = if (state.canReply) 5.dp else 0.dp),
+                                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                val hidden = entries.size - 1
+                                Text(if (expanded) stringResource(R.string.discussions_feed_collapse) else
+                                    pluralStringResource(R.plurals.discussions_feed_more, hidden, hidden), style = Caption1Regular,
+                                    color = colorResource(CoreR.color.text_secondary))
+                                Icon(painterResource(if (expanded) R.drawable.ic_discussions_up else R.drawable.ic_discussions_down),
+                                    null, Modifier.size(16.dp), colorResource(CoreR.color.glyph_active))
                             }
-                            Divider(color = colorResource(CoreR.color.shape_secondary), modifier = Modifier.padding(vertical = 12.dp))
+                        }
+                    }
+                    if (index < groups.lastIndex) {
+                        item(key = "separator:$chat") {
+                            Divider(color = colorResource(CoreR.color.shape_secondary))
                         }
                     }
                 }
@@ -210,8 +231,9 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
 
 @Composable
 private fun DiscussionFeedEntry(entry: DiscussionsEntry, state: DiscussionsState, vm: SpaceDiscussionsViewModel,
-    onMessage: (DiscussionsEntry) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp, start = 10.dp, end = 10.dp)) {
+    onMessage: (DiscussionsEntry) -> Unit, followsWithDisclosure: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = if (followsWithDisclosure) 0.dp else 10.dp,
+        start = 10.dp, end = 10.dp)) {
         ListWidgetObjectIcon(icon = entry.avatar, modifier = Modifier.size(30.dp), iconSize = 30.dp)
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {

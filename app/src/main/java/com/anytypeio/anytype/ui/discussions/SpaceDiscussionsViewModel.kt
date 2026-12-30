@@ -18,8 +18,13 @@ import com.anytypeio.anytype.core_models.primitives.SpaceId
 import com.anytypeio.anytype.core_models.ui.ObjectIcon
 import com.anytypeio.anytype.core_models.ui.objectIcon
 import com.anytypeio.anytype.di.feature.search.SearchV2Dependencies
+import com.anytypeio.anytype.domain.library.StoreSearchParams
+import com.anytypeio.anytype.domain.multiplayer.GetCurrentParticipantId
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,7 +43,17 @@ object SpaceDiscussionsCount {
 }
 
 internal enum class DiscussionsTab { INBOX, SENT, ALL }
-internal data class DiscussionsSource(val chat: Id, val owner: ObjectWrapper.Basic, val discussion: Boolean, val icon: ObjectIcon)
+internal data class DiscussionsSource(val chat: Id, val owner: ObjectWrapper.Basic, val discussion: Boolean, val icon: ObjectIcon) {
+    val responsibleIds: List<Id>
+        get() = if (discussion) {
+            // Heart exposes the creator as "creator"; Windows also reads "createdBy".
+            owner.getValues<Id>(DISCUSSION_CREATED_BY) +
+                owner.getValues<Id>(Relations.CREATOR) + owner.getValues<Id>(DISCUSSION_ASSIGNEE)
+        } else emptyList()
+}
+
+private const val DISCUSSION_CREATED_BY = "createdBy"
+private const val DISCUSSION_ASSIGNEE = "assignee"
 internal data class DiscussionsEntry(
     val source: DiscussionsSource, val message: Chat.Message,
     val author: String, val avatar: ObjectIcon, val mine: Boolean,
@@ -50,12 +65,26 @@ internal data class DiscussionsEntry(
 
 internal data class PersonalMessageState(val mine: Boolean, val incoming: Boolean, val unread: Boolean)
 
-internal fun classifyDiscussionMessage(message: Chat.Message, parent: Chat.Message?, myIds: Set<Id>, readOverride: Boolean?): PersonalMessageState {
-    val mine = message.creator in myIds
-    val marks = message.content?.marks.orEmpty() + message.blocks.filterIsInstance<Chat.Message.MessageBlock.Text>().flatMap { it.marks }
-    val mentioned = marks.any { it.type == Block.Content.Text.Mark.Type.MENTION && it.param?.let(myIds::contains) == true }
-    val incoming = !mine && (mentioned || parent?.creator?.let(myIds::contains) == true)
-    val defaultRead = message.read && (!mentioned || message.mentionRead)
+internal fun classifyDiscussionMessage(
+    message: Chat.Message,
+    repliedTo: Chat.Message?,
+    account: Id,
+    participantIds: Set<Id>,
+    readOverride: Boolean?,
+    responsibleIds: List<Id> = emptyList()
+): PersonalMessageState {
+    val mine = account.isNotBlank() && message.creator == account
+    if (account.isBlank() || message.deleted) return PersonalMessageState(mine, false, false)
+    val marks = message.content?.marks.orEmpty() +
+        message.blocks.filterIsInstance<Chat.Message.MessageBlock.Text>().flatMap { it.marks }
+    val mentioned = message.hasMention || marks.any {
+        it.type == Block.Content.Text.Mark.Type.MENTION && it.param?.let(participantIds::contains) == true
+    }
+    val responsible = responsibleIds.any { it == account || it in participantIds }
+    val replyToMine = repliedTo != null && !message.replyToMessageId.isNullOrBlank() &&
+        repliedTo.id == message.replyToMessageId && repliedTo.creator == account
+    val incoming = !mine && (mentioned || replyToMine || responsible)
+    val defaultRead = message.read && (!message.hasMention || message.mentionRead)
     return PersonalMessageState(mine, incoming, !mine && !(readOverride ?: defaultRead))
 }
 
@@ -94,16 +123,21 @@ internal class SpaceDiscussionsViewModel(
     private val repo = dependencies.repo()
     private val io = dependencies.dispatchers().io
     private val account = dependencies.configStorage().getAccountId().orEmpty()
+    private val participantId = GetCurrentParticipantId.participantId(space, account)
     private val prefs = context.applicationContext.getSharedPreferences("personal-discussions", Context.MODE_PRIVATE)
     private val scopeKey = "${account}:${space.id}:"
     private val overrides = prefs.getStringSet(scopeKey + "read", emptySet()).orEmpty()
         .associate { it.drop(1) to (it.firstOrNull() == '1') }.toMutableMap()
     private val sources = mutableMapOf<Id, DiscussionsSource>()
+    private var subscribedParents: Map<Id, DiscussionsSource>? = null
     private val messages = mutableMapOf<Id, MutableMap<Id, Chat.Message>>()
+    private val deletedIds = mutableMapOf<Id, MutableSet<Id>>()
     private val completed = mutableSetOf<Id>()
     private val observers = mutableMapOf<Id, Job>()
     private val attachmentNames = mutableMapOf<Id, String>()
     private var loadJob: Job? = null
+    private var parentSubscriptionJob: Job? = null
+    private var refreshAfterLoad = false
     private var lastHistoryPublish = 0L
     private val _state = MutableStateFlow(DiscussionsState(unreadOnly = prefs.getBoolean(scopeKey + "unread", true)))
     val state: StateFlow<DiscussionsState> = _state.asStateFlow()
@@ -122,23 +156,21 @@ internal class SpaceDiscussionsViewModel(
 
     fun refresh(background: Boolean = false) {
         if (loadJob?.isActive == true) return
-        loadJob = viewModelScope.launch {
+        loadJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             _state.value = _state.value.copy(loading = !background || _state.value.loading)
             var failed = false
             var changed = false
             try {
-                val found = withContext(io) { discoverSources() }
-                changed = sources != found
-                sources.keys.toList().filterNot(found::containsKey).forEach { chat ->
-                    observers.remove(chat)?.cancel()
-                    sources.remove(chat)
-                    messages.remove(chat)
-                    completed.remove(chat)
-                }
-                sources.putAll(found)
-                for ((chat, source) in found) {
-                    observe(chat)
-                    try { if (loadHistory(source)) changed = true }
+                val includeParents = subscribedParents == null
+                val found = withContext(io) { discoverSources(includeParents) }
+                val parents = subscribedParents
+                    ?: if (includeParents) found.filterValues { it.discussion } else sources.filterValues { it.discussion }
+                val catalog = found.filterValues { !it.discussion } + parents
+                applySources(catalog)
+                refreshAfterLoad = false
+                for (chat in catalog.keys) {
+                    if (chat !in sources) continue
+                    try { if (loadHistory(chat)) changed = true }
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) {
                         failed = true
@@ -151,31 +183,83 @@ internal class SpaceDiscussionsViewModel(
                 Timber.w(e, "Could not load discussions sources")
             } finally {
                 _state.value = _state.value.copy(loading = false, failed = failed)
-                if (changed || failed) publish()
+                if (changed) publish()
+                if (refreshAfterLoad && viewModelScope.coroutineContext[Job]?.isActive == true) {
+                    refreshAfterLoad = false
+                    loadJob = null
+                    refresh(background = true)
+                }
             }
         }
+        loadJob?.start()
+        observeDiscussionParents()
     }
 
-    private suspend fun discoverSources(): Map<Id, DiscussionsSource> {
+    private fun observeDiscussionParents() {
+        if (parentSubscriptionJob?.isActive == true) return
+        val container = dependencies.storelessSubscriptionContainer()
+        val subscription = "space-discussions:${space.id}:${UUID.randomUUID()}"
+        parentSubscriptionJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                container.subscribe(StoreSearchParams(space, subscription,
+                    filters = listOf(DISCUSSION_FILTER), keys = OBJECT_KEYS)).collect { parents ->
+                    val latest = parents.mapNotNull { source(it, discussion = true) }.associateBy { it.chat }
+                    subscribedParents = latest
+                    val previousChats = sources.keys.toSet()
+                    applySources(sources.filterValues { !it.discussion } + latest)
+                    if (latest.keys.any { it !in previousChats }) {
+                        if (loadJob?.isActive == true) refreshAfterLoad = true
+                        else refresh(background = true)
+                    }
+                }
+            } finally {
+                subscribedParents = null
+                withContext(NonCancellable + io) {
+                    try { container.unsubscribe(listOf(subscription)) }
+                    catch (e: Exception) { Timber.w(e, "Could not unsubscribe discussion parents") }
+                }
+            }
+        }
+        parentSubscriptionJob?.start()
+    }
+
+    private fun applySources(found: Map<Id, DiscussionsSource>) {
+        if (sources == found) return
+        sources.keys.toList().filterNot(found::containsKey).forEach { chat ->
+            observers.remove(chat)?.cancel()
+            sources.remove(chat)
+            messages.remove(chat)
+            deletedIds.remove(chat)
+            completed.remove(chat)
+        }
+        sources.putAll(found)
+        found.keys.forEach(::observe)
+        publish()
+    }
+
+    private fun source(obj: ObjectWrapper.Basic, discussion: Boolean): DiscussionsSource? {
+        if (!obj.isValid || obj.spaceId != space.id || obj.isDeleted == true || obj.isArchived == true) return null
+        val isChat = obj.layout == ObjectType.Layout.CHAT || obj.layout == ObjectType.Layout.CHAT_DERIVED
+        if (discussion == isChat) return null
+        val chat = if (discussion) {
+            obj.getSingleValue<Id>(Relations.DISCUSSION_ID)?.takeIf(String::isNotBlank) ?: return null
+        } else obj.id
+        return DiscussionsSource(chat, obj, discussion, obj.objectIcon(dependencies.urlBuilder()))
+    }
+
+    private suspend fun discoverSources(includeParents: Boolean): Map<Id, DiscussionsSource> {
         val found = linkedMapOf<Id, DiscussionsSource>()
-        // Both object discussion parents and ordinary chat objects have a space-scoped catalogue.
-        for (filter in listOf(
-            DVFilter(relation = Relations.DISCUSSION_ID, condition = DVFilterCondition.NOT_EMPTY),
-            DVFilter(relation = Relations.LAYOUT, condition = DVFilterCondition.IN,
-                value = listOf(ObjectType.Layout.CHAT.code.toDouble(), ObjectType.Layout.CHAT_DERIVED.code.toDouble()))
-        )) {
+        val chatFilter = DVFilter(relation = Relations.LAYOUT, condition = DVFilterCondition.IN,
+            value = listOf(ObjectType.Layout.CHAT.code.toDouble(), ObjectType.Layout.CHAT_DERIVED.code.toDouble()))
+        for (filter in if (includeParents) listOf(chatFilter, DISCUSSION_FILTER) else listOf(chatFilter)) {
             var offset = 0
             while (true) {
                 val page = repo.searchObjects(space = space, filters = listOf(filter), offset = offset,
                     limit = PAGE_SIZE, keys = OBJECT_KEYS)
                 if (page.isEmpty()) break
                 for (record in page) {
-                    val obj = ObjectWrapper.Basic(record)
-                    if (!obj.isValid || obj.isDeleted == true || obj.isArchived == true) continue
-                    val isChat = obj.layout == ObjectType.Layout.CHAT || obj.layout == ObjectType.Layout.CHAT_DERIVED
-                    val discussion = obj.getSingleValue<Id>(Relations.DISCUSSION_ID)
-                    val chat = if (isChat) obj.id else discussion?.takeIf { it.isNotBlank() } ?: continue
-                    found[chat] = DiscussionsSource(chat, obj, !isChat, obj.objectIcon(dependencies.urlBuilder()))
+                    val source = source(ObjectWrapper.Basic(record), discussion = filter == DISCUSSION_FILTER) ?: continue
+                    found[source.chat] = source
                 }
                 if (page.size < PAGE_SIZE) break
                 offset += page.size
@@ -187,8 +271,7 @@ internal class SpaceDiscussionsViewModel(
         return found
     }
 
-    private suspend fun loadHistory(source: DiscussionsSource): Boolean {
-        val chat = source.chat
+    private suspend fun loadHistory(chat: Id): Boolean {
         val existing = messages.getOrPut(chat) { mutableMapOf() }
         val known = if (chat in completed) existing.keys.toSet() else emptySet()
         var before: Id? = null
@@ -198,20 +281,16 @@ internal class SpaceDiscussionsViewModel(
                 chat = chat, beforeOrderId = before, limit = PAGE_SIZE, includeBoundary = false
             )) }
             val page = response.messages
+            if (messages[chat] !== existing) return false
             if (page.isEmpty()) break
             val reachesKnown = known.isNotEmpty() && page.any { it.id in known }
             var pageChanged = false
-            page.forEach { if (existing.put(it.id, it) != it) pageChanged = true }
-            // Resolve reply parents and attachment labels in batches before classifying new entries.
-            val parents = page.mapNotNull { it.replyToMessageId?.takeIf(String::isNotBlank) }.distinct()
-                .filterNot(existing::containsKey)
-            if (parents.isNotEmpty()) {
-                try {
-                    withContext(io) { repo.getChatMessagesByIds(Command.ChatCommand.GetMessagesByIds(chat, parents)) }
-                        .forEach { if (existing.put(it.id, it) != it) pageChanged = true }
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { Timber.w(e, "Failed to resolve reply parents") }
+            page.forEach {
+                val message = preserveDeletion(chat, it)
+                if (existing.put(message.id, message) != message) pageChanged = true
             }
+            // Resolve reply parents and attachment labels in batches before classifying new entries.
+            if (resolveReplyParents(chat, existing, page)) pageChanged = true
             if (resolveAttachments(page)) pageChanged = true
             if (pageChanged) {
                 changed = true
@@ -226,7 +305,7 @@ internal class SpaceDiscussionsViewModel(
             if (next == null || next == before) throw IllegalStateException("Discussion history cursor did not advance")
             before = next
         }
-        completed.add(chat)
+        if (chat in sources) completed.add(chat)
         return changed
     }
 
@@ -249,46 +328,98 @@ internal class SpaceDiscussionsViewModel(
     private fun observe(chat: Id) {
         if (chat in observers) return
         observers[chat] = viewModelScope.launch {
-            dependencies.chatEventChannel().observe(chat).collect { events -> applyEvents(chat, events) }
+            dependencies.chatEventChannel().observe(chat).collect { events ->
+                applyEvents(chat, events)
+                val history = messages[chat] ?: return@collect
+                val updated = events.mapNotNull { event ->
+                    when (event) {
+                        is Event.Command.Chats.Add -> history[event.id]
+                        is Event.Command.Chats.Update -> history[event.id]
+                        else -> null
+                    }
+                }
+                if (resolveReplyParents(chat, history, updated)) publish()
+            }
+        }
+    }
+
+    private suspend fun resolveReplyParents(
+        chat: Id,
+        history: MutableMap<Id, Chat.Message>,
+        page: List<Chat.Message>
+    ): Boolean {
+        val ids = page.mapNotNull { it.replyToMessageId?.takeIf(String::isNotBlank) }
+            .distinct().filterNot(history::containsKey)
+        if (ids.isEmpty()) return false
+        return try {
+            val parents = withContext(io) {
+                repo.getChatMessagesByIds(Command.ChatCommand.GetMessagesByIds(chat, ids))
+            }
+            if (messages[chat] !== history) return false
+            var changed = false
+            parents.forEach {
+                val message = preserveDeletion(chat, it)
+                if (history.putIfAbsent(message.id, message) == null) changed = true
+            }
+            changed
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "Failed to resolve reply parents")
+            false
         }
     }
 
     private fun applyEvents(chat: Id, events: List<Event.Command.Chats>) {
+        if (chat !in sources) return
         val entries = messages.getOrPut(chat) { mutableMapOf() }
         events.filter { it.context == chat }.forEach { event ->
             when (event) {
-                is Event.Command.Chats.Add -> entries[event.id] = event.message.copy(id = event.id, order = event.order)
-                is Event.Command.Chats.Update -> entries[event.id] = event.message.copy(id = event.id,
-                    order = event.message.order.ifBlank { entries[event.id]?.order.orEmpty() })
+                is Event.Command.Chats.Add -> entries[event.id] =
+                    preserveDeletion(chat, event.message.copy(id = event.id, order = event.order))
+                is Event.Command.Chats.Update -> entries[event.id] = preserveDeletion(chat, event.message.copy(
+                    id = event.id, order = event.message.order.ifBlank { entries[event.id]?.order.orEmpty() }
+                ))
                 is Event.Command.Chats.UpdateMessageReadStatus -> event.messages.forEach { id ->
                     entries[id]?.let { entries[id] = it.copy(read = event.isRead) }
                 }
                 is Event.Command.Chats.UpdateMentionReadStatus -> event.messages.forEach { id ->
                     entries[id]?.let { entries[id] = it.copy(mentionRead = event.isRead) }
                 }
-                is Event.Command.Chats.Delete -> entries.remove(event.message)
+                is Event.Command.Chats.Delete -> {
+                    deletedIds.getOrPut(chat) { mutableSetOf() }.add(event.message)
+                    entries[event.message]?.let { entries[event.message] = it.copy(deleted = true) }
+                }
                 else -> Unit
             }
         }
         publish()
     }
 
+    private fun preserveDeletion(chat: Id, message: Chat.Message): Chat.Message {
+        if (message.deleted) deletedIds.getOrPut(chat) { mutableSetOf() }.add(message.id)
+        return if (deletedIds[chat]?.contains(message.id) == true) message.copy(deleted = true) else message
+    }
+
     private fun publish() {
         val participants = dependencies.participants().get().filter { it.spaceId == space.id }
         val byIdentity = participants.associateBy { it.identity }
-        val myIds = participants.filter { it.identity == account }.mapTo(mutableSetOf(account)) { it.id }
+        val participantIds = participants.filter { it.identity == account }
+            .mapTo(mutableSetOf(participantId)) { it.id }
         val list = messages.flatMap { (chat, history) ->
             val source = sources[chat] ?: return@flatMap emptyList()
-            history.values.map { msg ->
+            val responsibleIds = source.responsibleIds
+            history.values.filterNot { it.deleted }.map { msg ->
                 val parent = history[msg.replyToMessageId]
-                val personal = classifyDiscussionMessage(msg, parent, myIds, overrides["$chat:${msg.id}"])
+                val personal = classifyDiscussionMessage(msg, parent, account, participantIds,
+                    overrides["$chat:${msg.id}"], responsibleIds)
                 val name = byIdentity[msg.creator]?.name.orEmpty()
                 val authorIcon = byIdentity[msg.creator]?.iconImage?.takeIf { it.isNotBlank() }
                     ?.let { ObjectIcon.Profile.Image(dependencies.urlBuilder().thumbnail(it), name) }
                     ?: ObjectIcon.Profile.Avatar(name)
                 DiscussionsEntry(source, msg, name, authorIcon, personal.mine, personal.incoming,
                     unread = personal.unread, text = msg.plainText(),
-                    quoted = parent?.plainText()?.takeIf(String::isNotBlank),
+                    quoted = parent?.takeUnless { it.deleted }?.plainText()?.takeIf(String::isNotBlank),
                     attachmentNames = msg.attachmentIds().map { attachmentNames[it].orEmpty() })
             }
         }.sortedWith(compareByDescending<DiscussionsEntry> { it.message.createdAt }.thenByDescending { it.message.order })
@@ -308,7 +439,7 @@ internal class SpaceDiscussionsViewModel(
         _state.value = _state.value.copy(expanded = if (chat in expanded) expanded - chat else expanded + chat)
     }
     fun mark(entry: DiscussionsEntry, read: Boolean = true) {
-        if (!entry.incoming || account.isBlank()) return
+        if (account.isBlank() || _state.value.entries.none { it.key == entry.key && it.incoming }) return
         overrides[entry.key] = read
         saveRead()
         publish()
@@ -368,8 +499,10 @@ internal class SpaceDiscussionsViewModel(
 
     companion object {
         private const val PAGE_SIZE = 100
+        private val DISCUSSION_FILTER = DVFilter(relation = Relations.DISCUSSION_ID, condition = DVFilterCondition.NOT_EMPTY)
         private val OBJECT_KEYS = listOf(Relations.ID, Relations.NAME, Relations.LAYOUT, Relations.LEGACY_LAYOUT,
             Relations.DISCUSSION_ID, Relations.ICON_OPTION, Relations.ICON_EMOJI, Relations.ICON_IMAGE,
-            Relations.SPACE_ID, Relations.IS_ARCHIVED, Relations.IS_DELETED, Relations.DONE, Relations.TYPE)
+            Relations.SPACE_ID, Relations.IS_ARCHIVED, Relations.IS_DELETED, Relations.DONE, Relations.TYPE,
+            DISCUSSION_CREATED_BY, Relations.CREATOR, DISCUSSION_ASSIGNEE)
     }
 }

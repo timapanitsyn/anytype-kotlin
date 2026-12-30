@@ -6,6 +6,9 @@
     <string name="discussions_feed_filter">Filter</string>
     <string name="discussions_feed_mark_all">Mark all as read</string>
     <string name="discussions_feed_inbox">Inbox</string>
+    <string name="discussions_feed_inbox_hint">Mentions, replies to you, and comments on objects you created or are assigned to</string>
+    <string name="discussions_feed_inbox_empty">No discussions addressed to you</string>
+    <string name="discussions_feed_unread_empty">No unread discussions</string>
     <string name="discussions_feed_sent">Sent</string>
     <string name="discussions_feed_all">All</string>
     <string name="discussions_feed_unread">Unread</string>
@@ -16,7 +19,9 @@
     <string name="discussions_feed_empty">No messages found</string>
     <string name="discussions_feed_untitled">Untitled</string>
     <string name="discussions_feed_collapse">Show less</string>
-    <string name="discussions_feed_more">Show %1$d more</string>
+    <plurals name="discussions_feed_more">
+        <item quantity="other">Show %1$d more</item>
+    </plurals>
     <string name="discussions_feed_retry">Could not load all discussions. Tap to retry.</string>
     <string name="discussions_feed_you">You</string>
     <string name="discussions_feed_unknown">Unknown author</string>
