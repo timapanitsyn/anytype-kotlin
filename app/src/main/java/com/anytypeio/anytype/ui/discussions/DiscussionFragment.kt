@@ -239,9 +239,6 @@ class DiscussionFragment : Fragment() {
             holder.get(ctx, params)
         }
         component.inject(this)
-        // One-shot: the target message must not re-apply after process death
-        // (the args bundle is what gets persisted).
-        arguments?.remove(START_AT_MESSAGE_KEY)
     }
 
     private fun releaseDependencies() {

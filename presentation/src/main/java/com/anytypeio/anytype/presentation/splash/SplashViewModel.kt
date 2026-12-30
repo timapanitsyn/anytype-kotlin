@@ -36,7 +36,7 @@ import com.anytypeio.anytype.core_models.misc.OpenObjectNavigation
 import com.anytypeio.anytype.core_models.misc.navigation
 import com.anytypeio.anytype.domain.multiplayer.SpaceViewSubscriptionContainer
 import com.anytypeio.anytype.domain.search.SearchObjects
-import com.anytypeio.anytype.domain.search.findDiscussionParent
+import com.anytypeio.anytype.domain.search.resolveDiscussionTarget
 import com.anytypeio.anytype.domain.page.CreateObjectByTypeAndTemplate
 import com.anytypeio.anytype.domain.spaces.GetLastOpenedSpace
 import com.anytypeio.anytype.domain.subscriptions.GlobalSubscriptionManager
@@ -337,23 +337,27 @@ class SplashViewModel(
         }
     }
 
-    fun onIntentTriggeredByChatPush(space: Id, chat: Id, message: Id? = null) {
+    fun onIntentTriggeredByChatPush(space: Id, chat: Id, message: Id? = null, chatName: String? = null) {
         preferredSpaceIdHolder.set(space)
         viewModelScope.launch {
             spaceManager.set(space = space)
                 .onSuccess {
                     pendingIntentStore.setPushSpaceEntry(space)
+                    val discussion = searchObjects.resolveDiscussionTarget(SpaceId(space), chat)
                     commandsChannel.send(
                         Command.NavigateToChat(
                             space = space,
                             chat = chat,
-                            discussionParent = searchObjects.findDiscussionParent(SpaceId(space), chat),
-                            message = message
+                            discussionParent = discussion?.parent,
+                            message = message,
+                            isDiscussion = discussion != null,
+                            discussionTitleFallback = chatName.takeIf { discussion != null }
                         )
                     )
                 }
                 .onFailure {
                     Timber.e(it, "Error while setting space due to chat intent")
+                    proceedWithNavigation()
                 }
         }
     }
@@ -598,7 +602,9 @@ class SplashViewModel(
             val chat: Id,
             val deeplink: String? = null,
             val discussionParent: ObjectWrapper.Basic? = null,
-            val message: Id? = null
+            val message: Id? = null,
+            val isDiscussion: Boolean = discussionParent != null,
+            val discussionTitleFallback: String? = null
         ) : Command()
         data object NavigateToAuthStart : Command()
         data object CheckAppStartIntent : Command()

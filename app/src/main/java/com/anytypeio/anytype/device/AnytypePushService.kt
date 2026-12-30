@@ -43,7 +43,7 @@ class AnytypePushService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        Timber.d("New token received: $token")
+        Timber.d("Received a new FCM token")
         runSafely("saving device token") {
             deviceTokenSavingService.saveToken(token)
         }

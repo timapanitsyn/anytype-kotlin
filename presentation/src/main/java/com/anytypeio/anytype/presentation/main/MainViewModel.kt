@@ -61,7 +61,7 @@ import com.anytypeio.anytype.domain.multiplayer.SpaceInviteResolver
 import com.anytypeio.anytype.domain.multiplayer.SpaceViewSubscriptionContainer
 import com.anytypeio.anytype.domain.notifications.SystemNotificationService
 import com.anytypeio.anytype.domain.search.SearchObjects
-import com.anytypeio.anytype.domain.search.findDiscussionParent
+import com.anytypeio.anytype.domain.search.resolveDiscussionTarget
 import com.anytypeio.anytype.core_models.ObjectWrapper
 import com.anytypeio.anytype.domain.spaces.ResolveSpaceHomepage
 import com.anytypeio.anytype.domain.subscriptions.GlobalSubscriptionManager
@@ -79,7 +79,10 @@ import com.anytypeio.anytype.presentation.splash.SplashViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -151,6 +154,8 @@ class MainViewModel(
     private var hasAttemptedAccountResumeInSession = false
 
     private var spaceStatusMonitorJob: Job? = null
+    private var openChatJob: Job? = null
+    private val openChatMutex = Mutex()
 
     /**
      * One-shot commands / toasts. Backed by unbounded [Channel]s (not `replay = 0`
@@ -987,39 +992,38 @@ class MainViewModel(
     private fun hasExplicitObjectHomepage(space: SpaceId): Boolean =
         SpaceHomepageResolver.shouldSkipWidgetInjection(spaceViews.get(space))
 
-    fun onOpenChatTriggeredByPush(chatId: String, spaceId: String, message: Id? = null) {
+    fun onOpenChatTriggeredByPush(
+        chatId: Id,
+        spaceId: Id,
+        message: Id? = null,
+        chatName: String? = null
+    ) {
         Timber.d("onOpenChatTriggeredByPush: $chatId, $spaceId")
-        viewModelScope.launch {
-            if (spaceManager.get() != spaceId) {
-                spaceManager.set(spaceId)
-                    .onSuccess {
-                        monitorSpaceLocalStatus(spaceId)
-                        commandsChannel.send(
-                            Command.LaunchChat(
-                                space = spaceId,
-                                chat = chatId,
-                                triggeredByPush = true,
-                                openTargetDirectly = hasExplicitObjectHomepage(SpaceId(spaceId)),
-                                discussionParent = searchObjects.findDiscussionParent(SpaceId(spaceId), chatId),
-                                message = message
-                            )
-                        )
-                    }.onFailure {
-                        Timber.e(
-                            it,
-                            "Error while switching space when launching chat from push notification"
-                        )
+        openChatJob?.cancel()
+        openChatJob = viewModelScope.launch {
+            // Workspace.Open can still be returning from middleware after cancellation.
+            // Serialize it so an earlier tap cannot overwrite the latest active space.
+            openChatMutex.withLock {
+                if (spaceManager.get() != spaceId) {
+                    spaceManager.set(spaceId).onFailure {
+                        Timber.e(it, "Error while switching space for a chat notification")
+                        return@withLock
                     }
-            } else {
+                }
+                val space = SpaceId(spaceId)
+                val discussion = searchObjects.resolveDiscussionTarget(space, chatId)
+                ensureActive()
                 monitorSpaceLocalStatus(spaceId)
                 commandsChannel.send(
                     Command.LaunchChat(
                         space = spaceId,
                         chat = chatId,
                         triggeredByPush = true,
-                        openTargetDirectly = hasExplicitObjectHomepage(SpaceId(spaceId)),
-                        discussionParent = searchObjects.findDiscussionParent(SpaceId(spaceId), chatId),
-                        message = message
+                        openTargetDirectly = hasExplicitObjectHomepage(space),
+                        discussionParent = discussion?.parent,
+                        message = message,
+                        isDiscussion = discussion != null,
+                        discussionTitleFallback = chatName.takeIf { discussion != null }
                     )
                 )
             }
@@ -1221,7 +1225,9 @@ class MainViewModel(
             val triggeredByPush: Boolean = false,
             val openTargetDirectly: Boolean = false,
             val discussionParent: ObjectWrapper.Basic? = null,
-            val message: Id? = null
+            val message: Id? = null,
+            val isDiscussion: Boolean = discussionParent != null,
+            val discussionTitleFallback: String? = null
         ) : Command()
 
         data class Navigate(val destination: OpenObjectNavigation) : Command()

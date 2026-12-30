@@ -5,7 +5,6 @@ import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -20,7 +19,6 @@ import coil3.toBitmap
 import com.anytypeio.anytype.R
 import com.anytypeio.anytype.core_models.DecryptedPushContent
 import com.anytypeio.anytype.core_models.Id
-import com.anytypeio.anytype.core_models.Relations
 import com.anytypeio.anytype.core_models.SystemColor
 import com.anytypeio.anytype.core_models.UrlBuilder
 import com.anytypeio.anytype.core_models.multiplayer.SpaceUxType
@@ -33,8 +31,6 @@ import com.anytypeio.anytype.domain.chats.ChatsDetailsSubscriptionContainer
 import com.anytypeio.anytype.domain.multiplayer.SpaceViewSubscriptionContainer
 import com.anytypeio.anytype.domain.notifications.NotificationBuilder
 import com.anytypeio.anytype.domain.resources.StringResourceProvider
-import com.anytypeio.anytype.ui.main.MainActivity
-import kotlin.math.absoluteValue
 import timber.log.Timber
 
 class NotificationBuilderImpl(
@@ -71,10 +67,7 @@ class NotificationBuilderImpl(
 
         // Create pending intent to open chat
         val pending = createChatPendingIntent(
-            context = context,
-            chatId = message.chatId,
-            spaceId = spaceId,
-            messageId = message.msgId
+            ChatNotificationTarget(spaceId, message.chatId, message.msgId, message.chatName)
         )
 
         // Format the notification body text (message preview)
@@ -123,7 +116,6 @@ class NotificationBuilderImpl(
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setFullScreenIntent(pending, true)
             .setLights(0xFF0000FF.toInt(), 300, 1000)
             .setVibrate(longArrayOf(0, 500, 200, 500))
             .setGroup(groupId) // Group notifications by groupId
@@ -359,30 +351,12 @@ class NotificationBuilderImpl(
     /**
      * Creates the tap-action intent and wraps it in a PendingIntent for notifications.
      */
-    private fun createChatPendingIntent(
-        context: Context,
-        chatId: String,
-        spaceId: Id,
-        messageId: Id? = null
-    ): PendingIntent {
-        // 1) Build the intent that'll open your MainActivity in the right chat
-        val intent = Intent(context, MainActivity::class.java).apply {
-            action = AnytypePushService.ACTION_OPEN_CHAT
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(Relations.CHAT_ID, chatId)
-            putExtra(Relations.SPACE_ID, spaceId)
-            messageId?.let { putExtra(AnytypePushService.EXTRA_MESSAGE_ID, it) }
-        }
-
-        // Distinct notification messages need distinct tap targets.
-        val requestCode = (chatId + spaceId + messageId.orEmpty()).hashCode().absoluteValue
-
-        // 2) Wrap it in a one-shot immutable PendingIntent
+    private fun createChatPendingIntent(target: ChatNotificationTarget): PendingIntent {
         return PendingIntent.getActivity(
             context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+            0,
+            target.toIntent(context),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
     }
 

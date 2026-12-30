@@ -219,19 +219,20 @@ class DiscussionViewModel @Inject constructor(
 
         combine(chatFlow, dependenciesFlow) { result, dependencies ->
             latestDependencies = dependencies
+            val messages = result.messages.filterNot { it.deleted }
             try {
                 val views = buildDiscussionViews(
-                    messages = result.messages,
+                    messages = messages,
                     dependencies = dependencies
                 )
-                views to result.messages.size
+                views to messages.size
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Keep the stream alive: a mapping bug must not complete the flow
                 // silently (frozen screen). Re-emit the current views instead.
                 Timber.e(e, "Error building discussion views")
-                _messages.value to result.messages.size
+                _messages.value to messages.size
             }
         }
             .flowOn(dispatchers.io)

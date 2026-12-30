@@ -37,6 +37,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withResumed
+import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.FloatingWindow
 import androidx.navigation.NavController
 import androidx.navigation.NavOptions
@@ -64,6 +66,7 @@ import com.anytypeio.anytype.core_utils.ext.toast
 import com.anytypeio.anytype.core_utils.intents.ActivityCustomTabsHelper
 import com.anytypeio.anytype.core_utils.tools.FeatureToggles
 import com.anytypeio.anytype.device.AnytypePushService
+import com.anytypeio.anytype.device.takeChatNotificationTarget
 import com.anytypeio.anytype.di.common.componentManager
 import com.anytypeio.anytype.domain.base.BaseUseCase
 import com.anytypeio.anytype.domain.misc.DeepLinkResolver
@@ -105,6 +108,8 @@ import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.behavior.SwipeDismissBehavior
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
@@ -114,6 +119,8 @@ class MainActivity : AppCompatActivity(R.layout.activity_main), AppNavigation.Pr
     private val vm by viewModels<MainViewModel> { factory }
 
     private val navigator by lazy { Navigator() }
+    private var chatNotificationNavigation: Job? = null
+    private var chatNotificationDuringSplash: Job? = null
 
     @Inject
     lateinit var context: Context
@@ -163,7 +170,15 @@ class MainActivity : AppCompatActivity(R.layout.activity_main), AppNavigation.Pr
         setupFeatureIntroductions()
         setupContentColumnWidth()
 
-        if (savedInstanceState != null) vm.onRestore()
+        if (savedInstanceState != null) {
+            vm.onRestore()
+            val destination = findNavController(R.id.fragment).currentDestination
+            if (destination != null && destination.id != R.id.splashScreen &&
+                destination.hierarchy.none { it.id == R.id.onboarding_nav }
+            ) {
+                proceedWithOpenChatIntent(intent)
+            }
+        }
 
 //        setFragmentLifecycleCallbacks()
 
@@ -265,41 +280,9 @@ class MainActivity : AppCompatActivity(R.layout.activity_main), AppNavigation.Pr
                                 toast(getString(R.string.multiplayer_deeplink_to_your_object_error))
                             }
                             is Command.LaunchChat -> {
-                                runCatching {
-                                    val controller = findNavController(R.id.fragment)
-                                    controller.popBackStack(R.id.vaultScreen, false)
-                                    if (!command.openTargetDirectly) {
-                                        controller.navigate(
-                                            R.id.actionOpenSpaceFromVault,
-                                            WidgetsScreenFragment.args(
-                                                space = command.space,
-                                                deeplink = null
-                                            )
-                                        )
-                                    }
-                                    val parent = command.discussionParent
-                                    if (parent != null) {
-                                        controller.navigateToPageDiscussion(
-                                            space = command.space,
-                                            discussion = command.chat,
-                                            parent = parent,
-                                            startAtMessage = command.message
-                                        )
-                                    } else {
-                                        controller.navigate(
-                                            R.id.chatScreen,
-                                            ChatFragment.args(
-                                                space = command.space,
-                                                ctx = command.chat,
-                                                triggeredByPush = command.triggeredByPush,
-                                                startAtMessage = command.message
-                                            )
-                                        )
-                                    }
-                                }.onFailure {
-                                    if (BuildConfig.DEBUG) {
-                                        toast("Failed to open chat from push notification")
-                                    }
+                                chatNotificationNavigation?.cancel()
+                                chatNotificationNavigation = lifecycleScope.launch {
+                                    lifecycle.withResumed { navigateToChatNotification(command) }
                                 }
                             }
                             is Command.Deeplink.DeepLinkToObject -> {
@@ -907,33 +890,82 @@ class MainActivity : AppCompatActivity(R.layout.activity_main), AppNavigation.Pr
                 proceedWithNotificationIntent(intent)
             }
             AnytypePushService.ACTION_OPEN_CHAT -> {
-                proceedWithOpenChatIntent(intent)
+                val controller = findNavController(R.id.fragment)
+                if (controller.currentDestination?.id == R.id.splashScreen) {
+                    // Splash may not have reached its authenticated intent check yet.
+                    setIntent(intent)
+                    chatNotificationDuringSplash?.cancel()
+                    chatNotificationDuringSplash = lifecycleScope.launch {
+                        val next = controller.currentBackStackEntryFlow.first {
+                            it.destination.id != R.id.splashScreen
+                        }
+                        if (next.destination.hierarchy.none { it.id == R.id.onboarding_nav }) {
+                            // If Splash already read its intent, deliver this newer tap after startup.
+                            proceedWithOpenChatIntent(intent)
+                        }
+                    }
+                } else if (controller.currentDestination?.hierarchy?.none { it.id == R.id.onboarding_nav } == true) {
+                    proceedWithOpenChatIntent(intent)
+                }
             }
         }
     }
 
     private fun proceedWithOpenChatIntent(intent: Intent) {
-        val chatId = intent.getStringExtra(Relations.CHAT_ID)
-        val spaceId = intent.getStringExtra(Relations.SPACE_ID)
-        if (!chatId.isNullOrEmpty() && !spaceId.isNullOrEmpty()) {
-            if (intent.hasExtra(AnytypePushService.EXTRA_MESSAGE_ID) || !isChatFragmentVisible(chatId)) {
-                vm.onOpenChatTriggeredByPush(
-                    chatId = chatId,
-                    spaceId = spaceId,
-                    message = intent.getStringExtra(AnytypePushService.EXTRA_MESSAGE_ID)
-                )
-                // Clearing from-notification-to-chat intent.
-                intent.replaceExtras(Bundle())
-            } else {
-                // Do nothing, already there.
-            }
+        val target = intent.takeChatNotificationTarget() ?: return
+        if (target.message != null || !isChatFragmentVisible(target.chat)) {
+            chatNotificationNavigation?.cancel()
+            vm.onOpenChatTriggeredByPush(target.chat, target.space, target.message, target.chatName)
         }
     }
 
+    private fun navigateToChatNotification(command: Command.LaunchChat) = runCatching {
+        val controller = findNavController(R.id.fragment)
+        val current = currentNavigationFragment()
+        val replaceDiscussion = command.isDiscussion &&
+            current is DiscussionFragment && current.ctx == command.chat &&
+            controller.currentDestination?.id == R.id.discussionScreen
+        if (!replaceDiscussion) {
+            val atVault = controller.popBackStack(R.id.vaultScreen, false) ||
+                controller.currentDestination?.id == R.id.vaultScreen
+            if (atVault && !command.openTargetDirectly) {
+                controller.navigate(
+                    R.id.actionOpenSpaceFromVault,
+                    WidgetsScreenFragment.args(space = command.space, deeplink = null)
+                )
+            }
+        }
+        if (command.isDiscussion) {
+            controller.navigateToPageDiscussion(
+                space = command.space,
+                discussion = command.chat,
+                parent = command.discussionParent,
+                startAtMessage = command.message,
+                replaceCurrentDiscussion = replaceDiscussion,
+                titleFallback = command.discussionTitleFallback
+            )
+        } else {
+            controller.navigate(
+                R.id.chatScreen,
+                ChatFragment.args(
+                    space = command.space,
+                    ctx = command.chat,
+                    triggeredByPush = command.triggeredByPush,
+                    startAtMessage = command.message
+                )
+            )
+        }
+    }.onFailure {
+        Timber.e(it, "Failed to open chat notification")
+        if (BuildConfig.DEBUG) toast("Failed to open chat from push notification")
+    }
+
+    private fun currentNavigationFragment() =
+        (supportFragmentManager.findFragmentById(R.id.fragment) as? NavHostFragment)
+            ?.childFragmentManager?.primaryNavigationFragment
+
     private fun isChatFragmentVisible(chatId: String): Boolean {
-        val navHostFragment = supportFragmentManager.findFragmentById(R.id.fragment) as? NavHostFragment
-        val currentFragment = navHostFragment?.childFragmentManager?.fragments?.firstOrNull()
-        return when (currentFragment) {
+        return when (val currentFragment = currentNavigationFragment()) {
             is ChatFragment -> currentFragment.ctx == chatId
             is DiscussionFragment -> currentFragment.ctx == chatId
             else -> false

@@ -134,9 +134,13 @@ fun DiscussionScreenWrapper(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
-    LaunchedEffect(vm.startAtMessage, isLoading) {
+    var targetUnavailableShown by rememberSaveable(vm.startAtMessage) { mutableStateOf(false) }
+    LaunchedEffect(vm.startAtMessage, isLoading, messages) {
         val target = vm.startAtMessage
-        if (target != null && !isLoading && messages.none { it.matchesMessage(target) }) {
+        if (target != null && !isLoading && !targetUnavailableShown &&
+            messages.none { it.matchesMessage(target) }
+        ) {
+            targetUnavailableShown = true
             Toast.makeText(
                 context,
                 com.anytypeio.anytype.localization.R.string.discussion_target_unavailable,
@@ -461,14 +465,23 @@ fun DiscussionCommentList(
 ) {
     val listState = rememberLazyListState()
     var initialScrollDone by rememberSaveable(startAtMessage) { mutableStateOf(false) }
+    var targetScrollDone by rememberSaveable(startAtMessage) { mutableStateOf(false) }
     var highlightedMessageId by remember(startAtMessage) { mutableStateOf<Id?>(null) }
 
     LaunchedEffect(comments, startAtMessage) {
-        if (!initialScrollDone && comments.isNotEmpty()) {
-            val targetIndex = comments.indexOfFirst { it.matchesMessage(startAtMessage) }
-            listState.scrollToItem(if (targetIndex >= 0) targetIndex else comments.lastIndex)
+        val targetIndex = if (startAtMessage != null && !targetScrollDone) {
+            comments.indexOfFirst { it.matchesMessage(startAtMessage) }
+        } else {
+            -1
+        }
+        if (targetIndex >= 0) {
+            listState.scrollToItem(targetIndex)
+            targetScrollDone = true
             initialScrollDone = true
-            if (targetIndex >= 0) highlightedMessageId = startAtMessage
+            highlightedMessageId = startAtMessage
+        } else if (!initialScrollDone && comments.isNotEmpty()) {
+            listState.scrollToItem(comments.lastIndex)
+            initialScrollDone = true
         }
     }
 

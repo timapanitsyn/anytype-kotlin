@@ -6,6 +6,7 @@ import com.anytypeio.anytype.CrashReporter
 import com.anytypeio.anytype.analytics.base.Analytics
 import com.anytypeio.anytype.core_models.Account
 import com.anytypeio.anytype.core_models.ObjectWrapper
+import com.anytypeio.anytype.core_models.ObjectType
 import com.anytypeio.anytype.core_models.Relations
 import com.anytypeio.anytype.core_models.StubConfig
 import com.anytypeio.anytype.core_models.StubSpaceView
@@ -48,6 +49,7 @@ import org.mockito.Mockito
 import org.mockito.Mockito.mock
 import org.mockito.MockitoAnnotations
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doReturnConsecutively
 import org.mockito.kotlin.eq
@@ -528,6 +530,53 @@ class SplashViewModelTest {
                     chat = discussion,
                     discussionParent = parent,
                     message = message
+                ),
+                awaitItem()
+            )
+        }
+    }
+
+    @Test
+    fun `cold discussion push keeps the reply and title when only the discussion is indexed`() = runTest {
+        val space = "push-space"
+        val chat = "discussion-id"
+        val discussion = ObjectWrapper.Basic(
+            mapOf(
+                Relations.ID to chat,
+                Relations.LAYOUT to ObjectType.Layout.DISCUSSION.code.toDouble(),
+                Relations.UNIQUE_KEY to "discussion-task-id"
+            )
+        )
+        stubCheckAuthStatus(Resultat.Success(Pair(AuthStatus.AUTHORIZED, Account(id = "id"))))
+        stubLaunchWallet()
+        stubLaunchAccount()
+        stubGetLastOpenedObject()
+        getLastOpenedSpace.stub {
+            onBlocking { async(Unit) } doReturn Resultat.Success(null)
+        }
+        searchObjects.stub {
+            onBlocking { invoke(any()) } doReturn Either.Right(emptyList())
+            onBlocking {
+                invoke(argThat {
+                    filters.singleOrNull()?.let { it.relation == Relations.ID && it.value == chat } == true
+                })
+            } doReturn Either.Right(listOf(discussion))
+        }
+        initViewModel()
+        spaceManager.stub {
+            onBlocking { set(space = space) } doReturn Result.success(defaultSpaceConfig)
+        }
+
+        vm.commands.test {
+            assertEquals(SplashViewModel.Command.CheckAppStartIntent, awaitItem())
+            vm.onIntentTriggeredByChatPush(space, chat, "nested-reply", "Task from payload")
+            assertEquals(
+                SplashViewModel.Command.NavigateToChat(
+                    space = space,
+                    chat = chat,
+                    message = "nested-reply",
+                    isDiscussion = true,
+                    discussionTitleFallback = "Task from payload"
                 ),
                 awaitItem()
             )

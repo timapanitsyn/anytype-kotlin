@@ -15,12 +15,15 @@ import com.anytypeio.anytype.core_models.UrlBuilder
 import com.anytypeio.anytype.domain.multiplayer.SpaceViewSubscriptionContainer
 import com.anytypeio.anytype.domain.resources.StringResourceProvider
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
 import org.mockito.Mockito.clearInvocations
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -30,6 +33,7 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -94,6 +98,35 @@ class NotificationBuilderTest {
         })
         // And a notification should be posted with group tag
         verify(notificationManager).notify(eq(testGroupId), any(), any<Notification>())
+    }
+
+    @Test
+    fun `individual notifications and summary keep their exact message tap targets`() = runBlocking {
+        val comment = message.copy(msgId = "comment", chatName = "Task name")
+        val reply = message.copy(msgId = "nested-reply", chatName = "Task name")
+        builder.buildAndNotify(comment, testSpaceId, testGroupId)
+        builder.buildAndNotify(reply, testSpaceId, testGroupId)
+
+        val commentNotification = argumentCaptor<Notification>()
+        val replyNotification = argumentCaptor<Notification>()
+        val summaryNotification = argumentCaptor<Notification>()
+        verify(notificationManager).notify(eq(testGroupId), eq(comment.msgId.hashCode()), commentNotification.capture())
+        verify(notificationManager).notify(eq(testGroupId), eq(reply.msgId.hashCode()), replyNotification.capture())
+        verify(notificationManager).notify(
+            eq("chat_summary"), eq("${testGroupId}_summary".hashCode()), summaryNotification.capture()
+        )
+        val commentTap = commentNotification.firstValue.contentIntent
+        val replyTap = replyNotification.firstValue.contentIntent
+        assertNotEquals(commentTap, replyTap)
+        assertEquals(replyTap, summaryNotification.firstValue.contentIntent)
+        assertEquals(
+            ChatNotificationTarget(testSpaceId, testChatId, comment.msgId, comment.chatName),
+            shadowOf(commentTap).savedIntent.takeChatNotificationTarget()
+        )
+        assertEquals(
+            ChatNotificationTarget(testSpaceId, testChatId, reply.msgId, reply.chatName),
+            shadowOf(replyTap).savedIntent.takeChatNotificationTarget()
+        )
     }
 
     @Test

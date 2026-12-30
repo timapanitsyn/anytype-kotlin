@@ -16,6 +16,7 @@ data class DecryptedPushContent(
         val text: String,
         val spaceName: String,
         val senderName: String,
-        val hasAttachments: Boolean
+        val hasAttachments: Boolean,
+        val chatName: String? = null
     )
 }

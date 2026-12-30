@@ -14,7 +14,6 @@ import com.anytypeio.anytype.BuildConfig
 import com.anytypeio.anytype.R
 import com.anytypeio.anytype.app.DefaultAppActionManager.Companion.ACTION_CREATE_NEW_TYPE_KEY
 import com.anytypeio.anytype.core_models.Id
-import com.anytypeio.anytype.core_models.Relations
 import com.anytypeio.anytype.core_utils.ext.gone
 import com.anytypeio.anytype.core_utils.ext.orNull
 import com.anytypeio.anytype.core_utils.ext.safeNavigate
@@ -24,6 +23,7 @@ import com.anytypeio.anytype.core_utils.ext.visible
 import com.anytypeio.anytype.core_utils.ui.BaseFragment
 import com.anytypeio.anytype.databinding.FragmentSplashBinding
 import com.anytypeio.anytype.device.AnytypePushService
+import com.anytypeio.anytype.device.takeChatNotificationTarget
 import com.anytypeio.anytype.di.common.componentManager
 import com.anytypeio.anytype.other.DefaultDeepLinkResolver
 import com.anytypeio.anytype.navigation.navigateToPageDiscussion
@@ -159,8 +159,7 @@ class SplashFragment : BaseFragment<FragmentSplashBinding>(R.layout.fragment_spl
             }
 
             is SplashViewModel.Command.NavigateToChat -> {
-                val parent = command.discussionParent
-                if (parent != null) {
+                if (command.isDiscussion) {
                     nav.safeNavigateOrLog(
                         id = R.id.actionOpenVaultFromSplash,
                         args = VaultFragment.args(deeplink = null)
@@ -169,8 +168,9 @@ class SplashFragment : BaseFragment<FragmentSplashBinding>(R.layout.fragment_spl
                         nav.navigateToPageDiscussion(
                             space = command.space,
                             discussion = command.chat,
-                            parent = parent,
-                            startAtMessage = command.message
+                            parent = command.discussionParent,
+                            startAtMessage = command.message,
+                            titleFallback = command.discussionTitleFallback
                         )
                     }.onFailure { Timber.e(it, "Error opening discussion from splash") }
                 } else {
@@ -317,17 +317,11 @@ class SplashFragment : BaseFragment<FragmentSplashBinding>(R.layout.fragment_spl
                     }
 
                     intent?.action == AnytypePushService.ACTION_OPEN_CHAT -> {
-                        val chatId = intent.getStringExtra(Relations.CHAT_ID)
-                        val spaceId = intent.getStringExtra(Relations.SPACE_ID)
-                        if (!chatId.isNullOrEmpty() && !spaceId.isNullOrEmpty()) {
-                            vm.onIntentTriggeredByChatPush(
-                                space = spaceId,
-                                chat = chatId,
-                                message = intent.getStringExtra(AnytypePushService.EXTRA_MESSAGE_ID)
-                            )
-                        } else {
-                            vm.onIntentActionNotFound()
-                        }
+                        val target = intent.takeChatNotificationTarget()
+                        if (target == null) vm.onIntentActionNotFound()
+                        else vm.onIntentTriggeredByChatPush(
+                            target.space, target.chat, target.message, target.chatName
+                        )
                     }
 
                     else -> {

@@ -66,6 +66,58 @@ class ChatContainerTest {
         MockitoAnnotations.openMocks(this)
     }
 
+    @Test
+    fun `opening an older nested reply loads the window around its own id`() = runTest {
+        val tail = StubChatMessage(id = "latest", order = "z")
+        val reply = StubChatMessage(id = "nested", order = "b").copy(replyToMessageId = "older-reply")
+        val before = StubChatMessage(id = "before", order = "a")
+        val after = StubChatMessage(id = "after", order = "c")
+        val pageSize = ChatContainer.DEFAULT_CHAT_PAGING_SIZE / 2
+        val fetch = Command.ChatCommand.GetMessagesByIds(givenChatID, listOf(reply.id))
+        repo.stub {
+            onBlocking { subscribeLastChatMessages(any()) } doReturn
+                Command.ChatCommand.SubscribeLastMessages.Response(listOf(tail), 0)
+            onBlocking { getChatMessagesByIds(fetch) } doReturn listOf(reply)
+            onBlocking {
+                getChatMessages(Command.ChatCommand.GetMessages(givenChatID, beforeOrderId = reply.order, limit = pageSize))
+            } doReturn Command.ChatCommand.GetMessages.Response(listOf(before))
+            onBlocking {
+                getChatMessages(Command.ChatCommand.GetMessages(givenChatID, afterOrderId = reply.order, limit = pageSize))
+            } doReturn Command.ChatCommand.GetMessages.Response(listOf(after))
+        }
+        channel.stub { on { observe(givenChatID) } doReturn emptyFlow() }
+        val container = ChatContainer(repo, channel, logger, storelessSubscriptionContainer, backgroundScope)
+
+        container.watch(givenChatID, startAtMessage = reply.id).test {
+            val initial = awaitItem()
+            assertEquals(listOf(before, reply, after), initial.messages)
+            assertEquals(ChatContainer.Intent.ScrollToMessage(reply.id, smooth = false, highlight = true), initial.intent)
+            cancelAndIgnoreRemainingEvents()
+        }
+        verify(repo).getChatMessagesByIds(fetch)
+    }
+
+    @Test
+    fun `notification target that was soft deleted opens the ordinary message window`() = runTest {
+        val tail = StubChatMessage(id = "latest", order = "z")
+        val deleted = StubChatMessage(id = "deleted", order = "a").copy(deleted = true)
+        repo.stub {
+            onBlocking { subscribeLastChatMessages(any()) } doReturn
+                Command.ChatCommand.SubscribeLastMessages.Response(listOf(tail), 0)
+            onBlocking { getChatMessagesByIds(any()) } doReturn listOf(deleted)
+        }
+        channel.stub { on { observe(givenChatID) } doReturn emptyFlow() }
+        val container = ChatContainer(repo, channel, logger, storelessSubscriptionContainer, backgroundScope)
+
+        container.watch(givenChatID, startAtMessage = deleted.id).test {
+            val initial = awaitItem()
+            assertEquals(listOf(tail), initial.messages)
+            assertEquals(ChatContainer.Intent.None, initial.intent)
+            cancelAndIgnoreRemainingEvents()
+        }
+        verify(repo, never()).getChatMessages(any())
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test()
     fun `should add one message to basic initial state`() = runTest {

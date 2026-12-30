@@ -14,6 +14,7 @@ import com.anytypeio.anytype.domain.library.StorelessSubscriptionContainer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -259,12 +260,24 @@ class ChatContainer(
             // A requested start position (e.g. opening a search result at its message)
             // wins over the unread-section positioning; on failure (message deleted
             // between search and open) fall through to the default flow.
-            val aroundStart = if (startAtMessage != null) {
-                runCatching { loadAroundMessage(chat = chat, msg = startAtMessage, onState = onFetchedState) }
-                    .onFailure { logger.logWarning("DROID-2966 Could not load window around start message:\n${it.message}") }
-                    .getOrNull()
-            } else {
-                null
+            val aroundStart = startAtMessage?.let { target ->
+                if (response.messages.any { it.id == target && !it.deleted }) {
+                    response.messages
+                } else {
+                    try {
+                        loadAroundMessage(
+                            chat = chat,
+                            msg = target,
+                            onState = onFetchedState,
+                            keepTargetOnPagingFailure = true
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger.logWarning("DROID-2966 Could not load window around start message:\n${e.message}")
+                        null
+                    }
+                }
             }
 
             val initial = buildList {
@@ -557,7 +570,8 @@ class ChatContainer(
     private suspend fun loadAroundMessage(
         chat: Id,
         msg: Id,
-        onState: (Chat.State) -> Unit
+        onState: (Chat.State) -> Unit,
+        keepTargetOnPagingFailure: Boolean = false
     ): List<Chat.Message> {
 
         val replyMessage = repo.getChatMessagesByIds(
@@ -565,9 +579,10 @@ class ChatContainer(
                 chat = chat,
                 messages = listOf(msg)
             )
-        ).firstOrNull()
+        ).firstOrNull { it.id == msg && !it.deleted }
 
-        if (replyMessage != null) {
+        checkNotNull(replyMessage) { "DROID-2966 Could not fetch replyMessage" }
+        return try {
             val loadedMessagesBefore = repo.getChatMessages(
                 Command.ChatCommand.GetMessages(
                     chat = chat,
@@ -584,13 +599,17 @@ class ChatContainer(
                 )
             ).also { it.state?.let(onState) }.messages
 
-            return buildList {
+            buildList {
                 addAll(loadedMessagesBefore)
                 add(replyMessage)
                 addAll(loadedMessagesAfter)
-            }
-        } else {
-            throw IllegalStateException("DROID-2966 Could not fetch replyMessage")
+            }.distinctBy { it.id }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!keepTargetOnPagingFailure) throw e
+            logger.logWarning("DROID-2966 Could not load messages next to the start message:\n${e.message}")
+            listOf(replyMessage)
         }
     }
 
