@@ -24,6 +24,7 @@ class DataviewBoardHarnessFragment : Fragment() {
     lateinit var header: TextView
     lateinit var model: Viewer.Board
     val pageRequests = mutableListOf<Int>()
+    val columnOrders = mutableListOf<List<String>>()
     var persistedMoves = 0
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -36,6 +37,11 @@ class DataviewBoardHarnessFragment : Fragment() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             onCardMoved = { _, _, _, _ -> persistedMoves++ }
             onCardReordered = { _, _ -> persistedMoves++ }
+            onLaneCollapsedChanged = { laneId, collapsed ->
+                val collapsedIds = if (collapsed) model.collapsedLaneIds + laneId else model.collapsedLaneIds - laneId
+                model = model.copy(collapsedLaneIds = collapsedIds)
+                setBoard(model)
+            }
             onColumnLoadMore = loadMore@ { columnId ->
                 val loaded = model.columns.firstOrNull { it.id == columnId }?.cards?.size ?: return@loadMore
                 pageRequests.add(loaded)
@@ -67,17 +73,19 @@ class DataviewBoardHarnessFragment : Fragment() {
         count = total
     )
 
-    fun showObjectSwimlanes() {
+    fun showObjectSwimlanes(canReorderColumns: Boolean = false, extraLanes: Int = 0) {
         val projectA = "project-a"
         val projectB = "project-b"
         val brief = card("brief")
         val review = card("review")
+        val extraCards = (1..extraLanes).map { card("swimlane-$it") }
         model = Viewer.Board(
             id = model.id,
             title = model.title,
             groupingKey = "project",
             usesLocalColumnGroups = true,
             laneGroupingKey = "team",
+            canReorderColumns = canReorderColumns,
             columns = listOf(
                 Viewer.Board.Column(
                     id = projectA,
@@ -89,16 +97,27 @@ class DataviewBoardHarnessFragment : Fragment() {
                 Viewer.Board.Column(
                     id = projectB,
                     label = "Project B",
-                    cards = listOf(review),
-                    count = 1,
+                    cards = listOf(review) + extraCards,
+                    count = 1 + extraCards.size,
                     icon = ObjectIcon.Basic.Emoji("📘")
                 )
             ),
             lanes = listOf(
                 Viewer.Board.Lane(id = "team-a", label = "Team A", cells = mapOf(projectA to listOf(brief))),
                 Viewer.Board.Lane(id = "team-b", label = "Team B", cells = mapOf(projectB to listOf(review)))
-            )
+            ) + extraCards.mapIndexed { index, card ->
+                val number = index + 1
+                Viewer.Board.Lane("extra-$number", "Extra team $number", cells = mapOf(projectB to listOf(card)))
+            }
         )
+        if (canReorderColumns) {
+            board.onColumnOrderChanged = { order ->
+                columnOrders.add(order)
+                val columnsById = model.columns.associateBy { it.id }
+                model = model.copy(columns = order.map(columnsById::getValue))
+                board.setBoard(model)
+            }
+        }
         host.coordinator.setExpanded(false)
         board.setBoard(model)
     }
@@ -115,7 +134,8 @@ class DataviewBoardHarnessFragment : Fragment() {
                     DefaultObjectRelationValueView.Status(id, "status", listOf(status)),
                     DefaultObjectRelationValueView.Text(id, "deadline", "Срок · $deadline")
                 ),
-                hideIcon = false
+                hideIcon = false,
+                backgroundColor = status.color
             )
 
         val inProgress = StatusView("in-progress", "В работе", "blue")

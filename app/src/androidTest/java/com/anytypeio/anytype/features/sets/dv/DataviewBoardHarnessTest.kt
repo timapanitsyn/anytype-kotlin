@@ -135,6 +135,103 @@ class DataviewBoardHarnessTest {
         assertTrue("Review must appear in its object column", review.left < secondColumn.right && secondColumn.left < review.right)
     }
 
+    @Test fun longPressColumnHeaderReordersSwimlaneColumns() = withBoard(1) { scenario ->
+        lateinit var fixture: DataviewBoardHarnessFragment
+        scenario.onFragment {
+            fixture = it
+            it.showObjectSwimlanes(canReorderColumns = true)
+        }
+
+        val firstColumn = textBounds("Project A")
+        val secondColumn = textBounds("Project B")
+        val dropX = firstColumn.left + fixture.px(24)
+        perform("hold and drag the second column header before the first", fixture) { ui, _ ->
+            pointer(
+                ui, secondColumn.centerX().toFloat(), secondColumn.centerY().toFloat(),
+                hold = true, dy = 0f, dx = (dropX - secondColumn.centerX()).toFloat()
+            )
+        }
+
+        await(scenario) { it.columnOrders.isNotEmpty() }
+        scenario.onFragment {
+            assertEquals(listOf(listOf("project-b", "project-a")), it.columnOrders)
+            assertEquals(0, it.persistedMoves)
+            assertFalse(it.host.coordinator.isBlocked)
+        }
+        val reordered = textBounds("Project B") { it.left == firstColumn.left }
+        val card = textBounds("Runtime card review")
+        assertTrue("Cards must move with their column", card.left < reordered.right && reordered.left < card.right)
+    }
+
+    @Test fun returningToSwimlanesRestoresViewportAndCollapsedLane() = withBoard(1) { scenario ->
+        lateinit var fixture: DataviewBoardHarnessFragment
+        val extraLanes = 12
+        scenario.onFragment {
+            fixture = it
+            it.showObjectSwimlanes(extraLanes = extraLanes)
+        }
+
+        textBounds("Runtime card brief")
+        val firstColumn = textBounds("Project B")
+        tapText(fixture, "Team A")
+        await(scenario) { it.model.collapsedLaneIds == setOf("team-a") }
+
+        fun panColumns(toEnd: Boolean) {
+            val y = textBounds("Project B").centerY().toFloat()
+            perform("pan the swimlane columns", fixture) { ui, view ->
+                val bounds = checkDataviewMain { Rect().also { assertTrue(view.getGlobalVisibleRect(it)) } }
+                val start = bounds.left + bounds.width() * (if (toEnd) .9f else .1f)
+                val dx = bounds.width() * (if (toEnd) -.8f else .8f)
+                pointer(ui, start, y, hold = false, dy = 0f, dx = dx, beforeRelease = {
+                    ui.loopMainThreadForAtLeast(150)
+                })
+            }
+        }
+
+        fun scrollLanes(toEnd: Boolean) {
+            perform("scroll the swimlanes vertically", fixture) { ui, view ->
+                val bounds = checkDataviewMain { Rect().also { assertTrue(view.getGlobalVisibleRect(it)) } }
+                val x = bounds.left + bounds.width() * .55f
+                val y = bounds.top + bounds.height() * (if (toEnd) .8f else .25f)
+                val dy = bounds.height() * (if (toEnd) -.55f else .65f)
+                pointer(ui, x, y, hold = false, dy = dy, beforeRelease = {
+                    ui.loopMainThreadForAtLeast(150)
+                })
+            }
+        }
+
+        panColumns(toEnd = true)
+        val pannedColumn = textBounds("Project B")
+        assertTrue("Horizontal setup must pan the columns", pannedColumn.left < firstColumn.left)
+        scrollLanes(toEnd = true)
+        assertNull("Vertical setup must scroll beyond the first lane", visibleTextBounds("Team A"))
+        val boardMiddle = checkDataviewMain {
+            Rect().also { assertTrue(fixture.board.getGlobalVisibleRect(it)) }.centerY()
+        }
+        val (visibleCard, cardAtViewport) = (1..extraLanes).mapNotNull { number ->
+            val label = "Runtime card swimlane-$number"
+            visibleTextBounds(label)?.let { label to it }
+        }.minByOrNull { (_, bounds) -> kotlin.math.abs(bounds.centerY() - boardMiddle) }
+            ?: throw AssertionError("Vertical setup must reach cards in later lanes")
+
+        scenario.onFragment { it.board.clear() }
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        while (visibleTextBounds("Project B") != null && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(16)
+        }
+        assertNull("Leaving the view must remove the board composition", visibleTextBounds("Project B"))
+        scenario.onFragment { it.board.setBoard(it.model) }
+
+        textBounds("Project B") { it.left == pannedColumn.left }
+        textBounds(visibleCard) { it.top == cardAtViewport.top }
+        panColumns(toEnd = false)
+        scrollLanes(toEnd = false)
+        textBounds("Team A")
+        assertNull("The first lane must still be collapsed on return", visibleTextBounds("Runtime card brief"))
+        tapText(fixture, "Team A")
+        textBounds("Runtime card brief")
+    }
+
     @Test fun repeatedHorizontalSwipeAcceleratesBetweenColumns() = withBoard(0) { scenario ->
         lateinit var fixture: DataviewBoardHarnessFragment
         scenario.onFragment {
@@ -424,10 +521,12 @@ class DataviewBoardHarnessTest {
         }
     }
 
-    private fun textBounds(text: String): Rect {
+    private fun textBounds(text: String, expectedBounds: (Rect) -> Boolean = { true }): Rect {
         val deadline = SystemClock.uptimeMillis() + 5_000
+        var observed: Rect?
         do {
-            visibleTextBounds(text)?.let { return it }
+            observed = visibleTextBounds(text)
+            if (observed != null && expectedBounds(observed)) return observed
             SystemClock.sleep(50)
         } while (SystemClock.uptimeMillis() < deadline)
         fun describe(node: android.view.accessibility.AccessibilityNodeInfo?, depth: Int = 0): String {
@@ -435,7 +534,7 @@ class DataviewBoardHarnessTest {
             return "${node.className} text=${node.text} desc=${node.contentDescription} visible=${node.isVisibleToUser}\n" +
                 (0 until node.childCount).joinToString("") { describe(node.getChild(it), depth + 1) }
         }
-        throw AssertionError("No visible accessibility node for $text\n${describe(InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow)}")
+        throw AssertionError("No visible accessibility node for $text at expected bounds. Last bounds: $observed\n${describe(InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow)}")
     }
 
     private fun visibleTextBounds(text: String): Rect? {
@@ -458,21 +557,21 @@ class DataviewBoardHarnessTest {
     }
 
     private fun pointer(ui: UiController, x: Float, y: Float, hold: Boolean, dy: Float, cancelRelease: Boolean = false,
-        afterHold: () -> Unit = {}, beforeRelease: () -> Unit = {}) {
+        dx: Float = 0f, afterHold: () -> Unit = {}, beforeRelease: () -> Unit = {}) {
         val downTime = SystemClock.uptimeMillis()
-        fun inject(action: Int, nextY: Float) {
-            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, nextY, 0)
+        fun inject(action: Int, fraction: Float) {
+            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x + dx * fraction, y + dy * fraction, 0)
             try { assertTrue(ui.injectMotionEvent(event)) } finally { event.recycle() }
         }
-        inject(MotionEvent.ACTION_DOWN, y)
+        inject(MotionEvent.ACTION_DOWN, 0f)
         ui.loopMainThreadForAtLeast(if (hold) ViewConfiguration.getLongPressTimeout().toLong() + 100 else 20)
         afterHold()
         for (step in 1..12) {
             ui.loopMainThreadForAtLeast(30)
-            inject(MotionEvent.ACTION_MOVE, y + dy * step / 12)
+            inject(MotionEvent.ACTION_MOVE, step / 12f)
         }
         beforeRelease()
-        inject(if (cancelRelease) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, y + dy)
+        inject(if (cancelRelease) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, 1f)
         ui.loopMainThreadForAtLeast(100)
     }
 
