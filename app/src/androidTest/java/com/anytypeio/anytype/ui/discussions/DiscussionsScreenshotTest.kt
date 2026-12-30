@@ -3,6 +3,7 @@ package com.anytypeio.anytype.ui.discussions
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.LayoutInflater
@@ -14,8 +15,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.testing.FragmentScenario
 import androidx.fragment.app.testing.launchFragmentInContainer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -53,11 +59,55 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
+import com.anytypeio.anytype.core_ui.R as CoreR
 
 @RunWith(AndroidJUnit4::class)
 class DiscussionsScreenshotTest {
     @Test
-    fun captureSpaceFeedAndTaskComments() {
+    fun captureSpaceFeedAndTaskComments() = withFixture {
+        awaitText("Входящие (4)")
+        awaitText("Непрочитанные")
+        awaitText(DiscussionsFixture.taskTitle)
+        capture("discussions-01-inbox.png")
+
+        clickText("Все")
+        awaitText("8 сообщ.")
+        awaitText(DiscussionsFixture.taskTitle)
+        capture("discussions-02-all.png")
+
+        clickText(DiscussionsFixture.taskUpdate)
+        awaitText(DiscussionsFixture.taskTitle)
+        awaitText(DiscussionsFixture.threadReply)
+        SystemClock.sleep(550) // Let the production target highlight settle.
+        capture("discussions-03-task-comments.png")
+    }
+
+    @Test
+    fun captureQuickReply() = withFixture { scenario ->
+        awaitText(DiscussionsFixture.taskUpdate)
+        clickText("Ответить")
+        awaitText("Написать ответ…")
+        capture("discussions-04-reply.png")
+
+        clickText("Закрыть")
+        awaitText("Ответить")
+        scenario.onFragment { fragment ->
+            WindowCompat.getInsetsController(fragment.requireActivity().window, fragment.requireView())
+                .hide(WindowInsetsCompat.Type.ime())
+        }
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        var keyboardHidden = false
+        while (!keyboardHidden && SystemClock.uptimeMillis() < deadline) {
+            scenario.onFragment { fragment ->
+                keyboardHidden = ViewCompat.getRootWindowInsets(fragment.requireView())
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == false
+            }
+            if (!keyboardHidden) SystemClock.sleep(80)
+        }
+        assertTrue("The keyboard must be hidden after cancelling a reply", keyboardHidden)
+    }
+
+    private fun withFixture(block: (FragmentScenario<DiscussionsScreenshotFragment>) -> Unit) {
         val originalLocale = Locale.getDefault()
         Locale.setDefault(russianLocale)
         try {
@@ -65,21 +115,7 @@ class DiscussionsScreenshotTest {
                 themeResId = R.style.AppTheme
             )
             try {
-                awaitText("Входящие (4)")
-                awaitText("Непрочитанные")
-                awaitText(DiscussionsFixture.taskTitle)
-                capture("discussions-01-inbox.png")
-
-                clickText("Все")
-                awaitText("8 сообщ.")
-                awaitText(DiscussionsFixture.taskTitle)
-                capture("discussions-02-all.png")
-
-                clickText(DiscussionsFixture.taskUpdate)
-                awaitText(DiscussionsFixture.taskTitle)
-                awaitText(DiscussionsFixture.threadReply)
-                SystemClock.sleep(550) // Let the production target highlight settle.
-                capture("discussions-03-task-comments.png")
+                block(scenario)
             } finally {
                 scenario.close()
             }
@@ -113,7 +149,13 @@ class DiscussionsScreenshotTest {
         val deadline = SystemClock.uptimeMillis() + 8_000
         while (SystemClock.uptimeMillis() < deadline) {
             val node = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)
-                ?.firstOrNull { it.isVisibleToUser && it.text?.toString()?.contains(text) == true }
+                ?.filter {
+                    it.isVisibleToUser && (
+                        it.text?.toString()?.contains(text) == true ||
+                            it.contentDescription?.toString() == text
+                        )
+                }
+                ?.minByOrNull { Rect().also(it::getBoundsInScreen).top }
             if (node != null) return node
             SystemClock.sleep(80)
         }
@@ -130,9 +172,11 @@ class DiscussionsScreenshotFragment : Fragment() {
         val localizedContext = requireContext().createConfigurationContext(configuration)
         val window = requireActivity().window
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        val surface = ContextCompat.getColor(localizedContext, CoreR.color.background_primary)
+        val useDarkSystemIcons = ColorUtils.calculateLuminance(surface) > 0.5
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
+            isAppearanceLightStatusBars = useDarkSystemIcons
+            isAppearanceLightNavigationBars = useDarkSystemIcons
         }
         val context = requireContext()
         val factory = object : ViewModelProvider.Factory {
