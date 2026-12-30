@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -55,7 +53,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -74,6 +73,8 @@ import com.anytypeio.anytype.core_models.chats.Chat
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anytypeio.anytype.R
 import com.anytypeio.anytype.core_ui.views.BodyCalloutRegular
@@ -94,9 +95,18 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
     val listState = rememberLazyListState()
     val filtered = remember(state.entries, state.tab, state.unreadOnly, state.query, state.replyKey) { state.filtered }
     val groups = remember(filtered) { filtered.groupBy { it.source.chat }.values.toList() }
-    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val view = LocalView.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val composerVisible = state.canReply && state.replyKey != null && filtered.any { it.key == state.replyKey }
-    BackHandler(enabled = composerVisible && !keyboardVisible && !state.sending, onBack = vm::cancelReply)
+    BackHandler(enabled = composerVisible) {
+        // Android normally delivers the first Back to the IME. If the event reaches us while
+        // the IME is visible, hide it without discarding the draft.
+        if (ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+            keyboard?.hide()
+        } else {
+            vm.cancelReply()
+        }
+    }
     Column(Modifier.fillMaxSize().background(colorResource(CoreR.color.background_primary))
         .statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

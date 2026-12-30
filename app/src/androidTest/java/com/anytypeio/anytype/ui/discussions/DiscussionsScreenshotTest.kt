@@ -27,9 +27,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.testing.FragmentScenario
 import androidx.fragment.app.testing.launchFragmentInContainer
@@ -60,6 +58,7 @@ import com.anytypeio.anytype.domain.library.StoreSearchParams
 import com.anytypeio.anytype.domain.library.StorelessSubscriptionContainer
 import com.anytypeio.anytype.domain.multiplayer.ParticipantSubscriptionContainer
 import com.anytypeio.anytype.domain.multiplayer.UserPermissionProvider
+import com.anytypeio.anytype.features.sets.dv.awaitDataviewImeWindow
 import com.anytypeio.anytype.feature_discussions.presentation.DiscussionHeader
 import com.anytypeio.anytype.feature_discussions.ui.DiscussionScreen
 import com.anytypeio.anytype.ui.settings.typography
@@ -72,6 +71,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -202,23 +202,24 @@ class DiscussionsScreenshotTest {
         awaitText(DiscussionsFixture.taskUpdate)
         clickText("Ответить")
         awaitText("Написать ответ…")
+        val draft = QUICK_REPLY_DRAFT.substringBefore('\n')
+        val field = awaitDraft("")
+        val bounds = Rect().also(field::getBoundsInScreen)
+        tapScreenshotPoint(bounds.exactCenterX(), bounds.exactCenterY(), "Editable quick reply")
+        awaitDataviewImeWindow(visible = true)
+        setDraft(awaitDraft(""), draft)
+        awaitDraft(draft)
 
-        scenario.onFragment { fragment ->
-            WindowCompat.getInsetsController(fragment.requireActivity().window, fragment.requireView())
-                .hide(WindowInsetsCompat.Type.ime())
-        }
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        var keyboardHidden = false
-        while (!keyboardHidden && SystemClock.uptimeMillis() < deadline) {
-            scenario.onFragment { fragment ->
-                keyboardHidden = ViewCompat.getRootWindowInsets(fragment.requireView())
-                    ?.isVisible(WindowInsetsCompat.Type.ime()) == false
-            }
-            if (!keyboardHidden) SystemClock.sleep(80)
-        }
-        assertTrue("The keyboard must be hidden before dismissing the composer", keyboardHidden)
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        awaitDataviewImeWindow(visible = false)
+        awaitDraft(draft)
+        settleScreenshotUi(instrumentation)
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        settleScreenshotUi(instrumentation)
+        awaitText(DiscussionsFixture.taskUpdate)
         awaitText("Ответить")
+        scenario.onFragment { assertFalse("Back must close the quick reply", it.isComposing) }
     }
 
     @Test
@@ -309,6 +310,8 @@ class DiscussionsScreenshotTest {
 }
 
 class DiscussionsScreenshotFragment : Fragment() {
+    private lateinit var fixtureViewModel: SpaceDiscussionsViewModel
+    internal val isComposing: Boolean get() = fixtureViewModel.state.value.replyKey != null
     internal var openedSource: Id? = null
         private set
     private var showHome by mutableStateOf(false)
@@ -358,7 +361,7 @@ class DiscussionsScreenshotFragment : Fragment() {
                 )))
             }
         }
-        val viewModel = ViewModelProvider(this, factory)[SpaceDiscussionsViewModel::class.java]
+        fixtureViewModel = ViewModelProvider(this, factory)[SpaceDiscussionsViewModel::class.java]
         return ComposeView(localizedContext).apply {
             setContent {
                 CompositionLocalProvider(
@@ -384,7 +387,7 @@ class DiscussionsScreenshotFragment : Fragment() {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                                 Box(if (compactHeaders) Modifier.widthIn(max = 360.dp) else Modifier) {
                                     SpaceDiscussionsScreen(
-                                        vm = viewModel,
+                                        vm = fixtureViewModel,
                                         onBack = { if (startOnHome) showHome = true else activity.finish() },
                                         onSource = { entry -> openedSource = entry.source.chat },
                                         onMessage = { entry ->
