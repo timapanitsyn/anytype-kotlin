@@ -1636,13 +1636,15 @@ open class ObjectSetFragment :
     }
 
     private fun setupHeaderMargins(header: SetOrCollectionHeaderState.Default) {
-        binding.objectHeader.dataviewTitleInset.minimumHeight = dimen(
-            when {
-                header.title.emoji != null -> R.dimen.dp_12
-                header.title.image != null || header.title.hasCover -> R.dimen.dp_10
-                else -> R.dimen.dp_32
-            }
-        )
+        binding.objectHeader.dataviewTitleInset.updateLayoutParams<LinearLayout.LayoutParams> {
+            height = dimen(
+                when {
+                    header.title.emoji != null -> R.dimen.dp_12
+                    header.title.image != null || header.title.hasCover -> R.dimen.dp_10
+                    else -> R.dimen.dp_32
+                }
+            )
+        }
         when {
             header.title.emoji != null -> {
                 binding.objectHeader.docEmojiIconContainer.updateLayoutParams<FrameLayout.LayoutParams> {

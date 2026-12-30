@@ -105,7 +105,7 @@ class InlineDataviewHeadingTest {
     }
 
     @Test
-    fun captionClearsCoverAndIconAtLargeFontScale() = checkDataviewMain {
+    fun captionHidesWithoutMovingTitleWhenCoverAndLargeFontLeaveNoRoom() = checkDataviewMain {
         val context = testContext(fontScale = 2f)
         val header = LayoutInflater.from(context).inflate(R.layout.layout_object_set_header, null) as ViewGroup
         val title = header.findViewById<TextInputWidget>(R.id.tvSetTitle)
@@ -113,23 +113,26 @@ class InlineDataviewHeadingTest {
         val coverAndIcon = header.findViewById<View>(R.id.coverAndIconContainer)
         val inset = header.findViewById<View>(R.id.dataviewTitleInset)
         header.findViewById<View>(R.id.cover).visibility = View.VISIBLE
-        inset.minimumHeight = context.resources.getDimensionPixelSize(R.dimen.dp_12)
+        val insetHeight = context.resources.getDimensionPixelSize(R.dimen.dp_12)
+        inset.layoutParams = inset.layoutParams.apply { height = insetHeight }
         val density = context.resources.displayMetrics.density
         val width = (360 * density).roundToInt()
-        val captionGap = (4 * density).roundToInt()
+        val description = header.findViewById<TextView>(R.id.tvSetDescription)
         title.setText("Tasks")
+        description.text = "Sprint tasks"
         header.layoutAt(width)
-        val initialTitleTop = header.boundsOf(title).top
+        val initialTitle = header.boundsOf(title)
+        val initialDescription = header.boundsOf(description)
 
         caption.text = context.getString(Strings.string.dataview_inline_parent, "Sprint 01")
         caption.visibility = View.VISIBLE
         header.layoutAt(width)
-        val captionBounds = header.boundsOf(caption)
-        val titleTop = header.boundsOf(title).top
-        assertTrue(header.boundsOf(coverAndIcon).bottom <= captionBounds.top)
-        assertEquals(titleTop, captionBounds.bottom + captionGap)
-        assertEquals((caption.height + captionGap - inset.minimumHeight).coerceAtLeast(0), titleTop - initialTitleTop)
-        assertEquals(1, caption.lineCount)
+
+        assertEquals(View.INVISIBLE, caption.visibility)
+        assertEquals(insetHeight, inset.height)
+        assertEquals(initialTitle, header.boundsOf(title))
+        assertEquals(initialDescription, header.boundsOf(description))
+        assertEquals(initialTitle.top, header.boundsOf(coverAndIcon).bottom + insetHeight)
     }
 
     private fun testContext(fontScale: Float): ContextThemeWrapper {
