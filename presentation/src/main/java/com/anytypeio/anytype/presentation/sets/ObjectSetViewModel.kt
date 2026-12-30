@@ -54,6 +54,7 @@ import com.anytypeio.anytype.domain.collections.RemoveObjectFromCollection
 import com.anytypeio.anytype.domain.cover.SetDocCoverImage
 import com.anytypeio.anytype.domain.dataview.SetDataViewProperties
 import com.anytypeio.anytype.domain.dataview.interactor.SetDataViewObjectOrder
+import com.anytypeio.anytype.domain.dataview.interactor.UpdateDataViewGroupOrder
 import com.anytypeio.anytype.domain.multiplayer.GetCurrentParticipantId
 import com.anytypeio.anytype.domain.search.BoardGroupSubscriptionContainer
 import com.anytypeio.anytype.domain.library.StorelessSubscriptionContainer
@@ -241,6 +242,7 @@ class ObjectSetViewModel(
     private val deepLinkResolver: DeepLinkResolver,
     private val setDataViewProperties: SetDataViewProperties,
     private val setDataViewObjectOrder: SetDataViewObjectOrder,
+    private val updateDataViewGroupOrder: UpdateDataViewGroupOrder,
     private val boardGroupSubscriptionContainer: BoardGroupSubscriptionContainer,
     private val boardRecordsSubscriptionContainer: BoardRecordsSubscriptionContainer,
     private val storelessSubscriptionContainer: StorelessSubscriptionContainer,
@@ -361,6 +363,7 @@ class ObjectSetViewModel(
     private val boardProjection = MutableStateFlow<Map<Key, Set<Id>>>(emptyMap())
     private val boardAxisObjects = MutableStateFlow<Map<Id, ObjectWrapper.Basic>>(emptyMap())
     private val boardCardWrites = Mutex()
+    private val boardColumnOrderWrites = Mutex()
     private val boardProjectionSubscriptionId = "${vmParams.ctx}-${vmParams.blockId.orEmpty()}-board-membership"
     private val boardAxisObjectsSubscriptionId = "${vmParams.ctx}-${vmParams.blockId.orEmpty()}-board-headers"
 
@@ -1253,7 +1256,7 @@ class ObjectSetViewModel(
         val scope = boardPreferenceScope(viewer.id)
         val localColumn = scope?.let { userSettingsRepository.getBoardRelation(it, "column") }
             ?.let { storeOfRelations.getByKey(it) }
-            ?.takeIf { it.isValidToUse && it.format == RelationFormat.OBJECT }
+            ?.takeIf { it.isValidToUse && it.format in BOARD_GROUP_BY_FORMATS }
             ?.toBoardAxis()
         val column = localColumn ?: viewer.groupRelationKey?.takeIf { it.isNotBlank() }?.let { key ->
             storeOfRelations.getByKey(key)?.toBoardAxis() ?: BoardAxis(key, format = null)
@@ -1263,8 +1266,38 @@ class ObjectSetViewModel(
             ?.let { storeOfRelations.getByKey(it) }
             ?.takeIf { it.isValidToUse && it.format in BOARD_LANE_FORMATS }
             ?.toBoardAxis()
-        return BoardAxes(column, lane)
+        val colorKey = scope?.let { userSettingsRepository.getBoardRelation(it, "cardColor") }
+            ?.takeIf { key ->
+                stateReducer.state.value.dataViewStateOrNull()?.dataViewContent?.relationLinks
+                    ?.any { it.key == key } == true
+            }
+            ?.let { storeOfRelations.getByKey(it) }
+            ?.takeIf { it.isValidToUse && it.format in BOARD_CARD_COLOR_FORMATS }
+            ?.key
+        val swapped = scope != null && isBoardGroupingSwapped(scope)
+        return BoardAxes(column, lane, colorKey).withSwappedAxes(swapped)
     }
+
+    private fun isBoardGroupingSwapped(scope: String): Boolean =
+        userSettingsRepository.getBoardRelation(scope, "swapped") == "true"
+
+    private suspend fun boardGroupingScope(viewerId: Id, axes: BoardAxes?): String? {
+        val columnKey = axes?.column?.key ?: return null
+        val scope = boardPreferenceScope(viewerId) ?: return null
+        return scope + listOf(columnKey, axes.lane?.key.orEmpty()).joinToString("") { "${it.length}:$it" }
+    }
+
+    private fun boardColumnOrder(scope: String?): List<Id> =
+        scope?.let { userSettingsRepository.getBoardGroupIds(it, "order") }.orEmpty()
+
+    private fun boardCollapsedLaneIds(scope: String?): Set<Id> =
+        scope?.let { userSettingsRepository.getBoardGroupIds(it, "collapsed") }.orEmpty().toSet()
+
+    private fun usesNativeBoardColumnOrder(viewer: DVViewer?, axes: BoardAxes?): Boolean =
+        axes?.usesLocalColumns == false && axes.column?.key == viewer?.groupRelationKey
+
+    private fun canReorderBoardColumns(viewer: DVViewer?, axes: BoardAxes?, scope: String?): Boolean =
+        if (usesNativeBoardColumnOrder(viewer, axes)) isOwnerOrEditor else scope != null
 
     private fun boardGroupsFor(axes: BoardAxes?): List<DataViewGroup>? =
         boardGroups.value?.takeIf { it.matches(axes?.column?.key, axes?.usesLocalColumns == true) }?.groups
@@ -1336,7 +1369,7 @@ class ObjectSetViewModel(
             addAll(defaultDataViewFilters())
         }
         val keys = defaultDataViewKeys + state.dataViewContent.relationLinks.map { it.key } +
-            listOfNotNull(relationKey, axes.lane?.key)
+            listOfNotNull(relationKey, axes.lane?.key, axes.cardColorKey)
         val sorts = viewer.sorts.ifEmpty {
             listOf(
                 DVSort(
@@ -1375,7 +1408,7 @@ class ObjectSetViewModel(
         val displayedKeys = viewer.viewerRelations
             .filter { it.isVisible }
             .map { it.key }
-            .toSet() + listOfNotNull(relationKey, axes.lane?.key)
+            .toSet() + listOfNotNull(relationKey, axes.lane?.key, axes.cardColorKey)
         return BoardRecordsSubscriptionContainer.Params(
             space = vmParams.space,
             columns = columns,
@@ -1409,6 +1442,8 @@ class ObjectSetViewModel(
                     listOfNotNull(axes.column, axes.lane)
                         .filter { it.format == null || it.format == RelationFormat.STATUS || it.format == RelationFormat.TAG }
                         .map { it.key }
+                        .plus(listOfNotNull(axes.cardColorKey))
+                        .distinct()
                 } else {
                     emptyList()
                 }
@@ -1770,6 +1805,7 @@ class ObjectSetViewModel(
                     storeOfRelations.getByKey(it.key)
                 }
                 val axes = viewer?.takeIf { it.type == DVViewerType.BOARD }?.let { boardAxes(it) }
+                val groupingScope = viewer?.let { boardGroupingScope(it.id, axes) }
                 val render = viewer?.render(
                     coverImageHashProvider = coverImageHashProvider,
                     builder = urlBuilder,
@@ -1782,6 +1818,9 @@ class ObjectSetViewModel(
                     storeOfObjectTypes = storeOfObjectTypes,
                     stringResourceProvider = stringResourceProvider,
                     boardAxes = axes,
+                    boardColumnOrder = boardColumnOrder(groupingScope.takeUnless { usesNativeBoardColumnOrder(viewer, axes) }),
+                    boardCollapsedLaneIds = boardCollapsedLaneIds(groupingScope),
+                    canReorderBoardColumns = canReorderBoardColumns(viewer, axes, groupingScope),
                     boardLaneIds = boardProjection.value,
                     boardAxisObjects = boardAxisObjects.value,
                     canMoveBoardCards = isOwnerOrEditor,
@@ -1869,6 +1908,7 @@ class ObjectSetViewModel(
                     storeOfRelations.getByKey(it.key)
                 }
                 val axes = viewer?.takeIf { it.type == DVViewerType.BOARD }?.let { boardAxes(it) }
+                val groupingScope = viewer?.let { boardGroupingScope(it.id, axes) }
                 val render = viewer?.render(
                     coverImageHashProvider = coverImageHashProvider,
                     builder = urlBuilder,
@@ -1881,6 +1921,9 @@ class ObjectSetViewModel(
                     storeOfObjectTypes = storeOfObjectTypes,
                     stringResourceProvider = stringResourceProvider,
                     boardAxes = axes,
+                    boardColumnOrder = boardColumnOrder(groupingScope.takeUnless { usesNativeBoardColumnOrder(viewer, axes) }),
+                    boardCollapsedLaneIds = boardCollapsedLaneIds(groupingScope),
+                    canReorderBoardColumns = canReorderBoardColumns(viewer, axes, groupingScope),
                     boardLaneIds = boardProjection.value,
                     boardAxisObjects = boardAxisObjects.value,
                     canMoveBoardCards = isOwnerOrEditor,
@@ -1939,6 +1982,7 @@ class ObjectSetViewModel(
         return dvViewer?.let {
             val objectOrderIds = objectState.getObjectOrderIds(dvViewer.id)
             val axes = if (it.type == DVViewerType.BOARD) boardAxes(it) else null
+            val groupingScope = boardGroupingScope(it.id, axes)
             it.render(
                 coverImageHashProvider = coverImageHashProvider,
                 builder = urlBuilder,
@@ -1952,6 +1996,9 @@ class ObjectSetViewModel(
                 storeOfObjectTypes = storeOfObjectTypes,
                 stringResourceProvider = stringResourceProvider,
                 boardAxes = axes,
+                boardColumnOrder = boardColumnOrder(groupingScope.takeUnless { usesNativeBoardColumnOrder(dvViewer, axes) }),
+                boardCollapsedLaneIds = boardCollapsedLaneIds(groupingScope),
+                canReorderBoardColumns = canReorderBoardColumns(it, axes, groupingScope),
                 boardLaneIds = boardProjection.value,
                 boardAxisObjects = boardAxisObjects.value,
                 canMoveBoardCards = isOwnerOrEditor,
@@ -2538,7 +2585,7 @@ class ObjectSetViewModel(
                     )
                     // Persist the drop position in the target column so the card lands where it
                     // was dropped (only when the UI provided the full target order).
-                    if (targetOrderedIds != null) {
+                    if (targetOrderedIds != null && usesNativeBoardColumnOrder(viewer, axes)) {
                         persistBoardColumnOrder(viewer.id, state.dataViewBlock.id, targetColumnId, targetOrderedIds)
                     }
                 }
@@ -2754,7 +2801,7 @@ class ObjectSetViewModel(
         viewModelScope.launch {
             val axes = boardAxes(viewer)
             val groups = boardGroupsFor(axes).orEmpty()
-            if (axes.usesLocalColumns || axes.lane != null || columnId !in boardColumnIds(groups)) {
+            if (!usesNativeBoardColumnOrder(viewer, axes) || axes.lane != null || columnId !in boardColumnIds(groups)) {
                 return@launch
             }
             persistBoardColumnOrder(viewer.id, state.dataViewBlock.id, columnId, orderedCardIds)
@@ -2791,6 +2838,66 @@ class ObjectSetViewModel(
     fun onBoardColumnLoadMore(columnId: String) {
         Timber.d("onBoardColumnLoadMore, columnId:[$columnId]")
         boardRecordsSubscriptionContainer.loadMore(columnId, additional = DEFAULT_LIMIT)
+    }
+
+    fun onBoardColumnsReordered(board: Viewer.Board, orderedColumnIds: List<Id>) {
+        val visibleIds = board.columns.map { it.id }
+        if (orderedColumnIds.size != visibleIds.size || orderedColumnIds.toSet() != visibleIds.toSet()) return
+        viewModelScope.launch {
+            boardColumnOrderWrites.withLock {
+                val objectState = stateReducer.state.value
+                val state = objectState.dataViewStateOrNull() ?: return@withLock
+                val viewer = state.viewerByIdOrFirst(session.currentViewerId.value)
+                    ?.takeIf { it.id == board.id && it.type == DVViewerType.BOARD } ?: return@withLock
+                val axes = boardAxes(viewer)
+                if (axes.column?.key != board.groupingKey || axes.lane?.key != board.laneGroupingKey) return@withLock
+                if (usesNativeBoardColumnOrder(viewer, axes)) {
+                    if (!isOwnerOrEditor) return@withLock
+                    val knownIds = boardColumnIds(boardGroupsFor(axes).orEmpty())
+                    val previous = groupOrderForView(objectState, viewer.id)?.viewGroups.orEmpty()
+                    val hiddenIds = previous.filter { it.isHidden }.map { it.groupId }.toSet()
+                    if ((knownIds.toSet() - hiddenIds) != orderedColumnIds.toSet()) return@withLock
+                    val groups = reorderedBoardViewGroups(knownIds, previous, orderedColumnIds)
+                    updateDataViewGroupOrder.async(
+                        UpdateDataViewGroupOrder.Params(
+                            ctx = vmParams.ctx,
+                            dv = state.dataViewBlock.id,
+                            groupOrder = GroupOrder(viewId = viewer.id, viewGroups = groups)
+                        )
+                    ).fold(
+                        onSuccess = { dispatcher.send(it) },
+                        onFailure = { Timber.e(it, "Error persisting Kanban column order") }
+                    )
+                } else {
+                    val scope = boardGroupingScope(viewer.id, axes) ?: return@withLock
+                    val absentIds = boardColumnOrder(scope).filterNot { it in orderedColumnIds }
+                    userSettingsRepository.setBoardGroupIds(scope, "order", orderedColumnIds + absentIds)
+                    boardPreferenceRevision.update { it + 1 }
+                }
+            }
+        }
+    }
+
+    fun onBoardLaneCollapsedChanged(board: Viewer.Board, laneId: Id, collapsed: Boolean) {
+        if (board.lanes.none { it.id == laneId }) return
+        updateBoardGroupingPreference(board) { scope ->
+            val ids = boardCollapsedLaneIds(scope)
+            val updated = if (collapsed) ids + laneId else ids - laneId
+            userSettingsRepository.setBoardGroupIds(scope, "collapsed", updated.toList())
+        }
+    }
+
+    private fun updateBoardGroupingPreference(board: Viewer.Board, update: (String) -> Unit) {
+        viewModelScope.launch {
+            val viewer = stateReducer.state.value.dataViewStateOrNull()
+                ?.viewerByIdOrFirst(session.currentViewerId.value)
+                ?.takeIf { it.id == board.id && it.type == DVViewerType.BOARD } ?: return@launch
+            val axes = boardAxes(viewer)
+            if (axes.column?.key != board.groupingKey || axes.lane?.key != board.laneGroupingKey) return@launch
+            val scope = boardGroupingScope(viewer.id, axes) ?: return@launch
+            update(scope)
+            boardPreferenceRevision.update { it + 1 }
+        }
     }
 
     fun onNewButtonIconClicked() {
@@ -5018,12 +5125,14 @@ if (effectiveType.recommendedLayout == ObjectType.Layout.SET || effectiveType.re
                     current.showCoverMenu -> current.copy(showCoverMenu = false)
                     current.showGroupByMenu -> current.copy(showGroupByMenu = false)
                     current.showLaneByMenu -> current.copy(showLaneByMenu = false)
+                    current.showCardColorByMenu -> current.copy(showCardColorByMenu = false)
                     else -> current.copy(
                         showWidget = false,
                         showCardSize = false,
                         showCoverMenu = false,
                         showGroupByMenu = false,
-                        showLaneByMenu = false
+                        showLaneByMenu = false,
+                        showCardColorByMenu = false
                     )
                 }
             }
@@ -5166,18 +5275,22 @@ if (effectiveType.recommendedLayout == ObjectType.Layout.SET || effectiveType.re
             }
 
             is ViewerLayoutWidgetUi.Action.GroupByUpdate -> {
-                val viewerId = viewerLayoutWidgetState.value.viewer
-                viewerLayoutWidgetState.value = viewerLayoutWidgetState.value.copy(showGroupByMenu = false)
+                val current = viewerLayoutWidgetState.value
+                val viewerId = current.viewer ?: return
+                viewerLayoutWidgetState.value = current.copy(showGroupByMenu = false)
                 if (action.item.isChecked) return
                 viewModelScope.launch {
                     val key = action.item.relationKey.key
-                    if (action.item.format == RelationFormat.OBJECT) {
-                        val scope = viewerId?.let { boardPreferenceScope(it) } ?: return@launch
+                    val scope = boardPreferenceScope(viewerId)
+                    if (scope != null && isBoardGroupingSwapped(scope)) {
+                        val lane = current.laneByItems.firstOrNull { it.isChecked }?.relationKey?.key
+                        userSettingsRepository.setBoardGrouping(scope, key, lane?.takeUnless { it == key })
+                        boardPreferenceRevision.update { it + 1 }
+                    } else if (action.item.format == RelationFormat.OBJECT) {
+                        if (scope == null) return@launch
                         userSettingsRepository.setBoardRelation(scope, "column", key)
                         boardPreferenceRevision.update { it + 1 }
                     } else {
-                        if (viewerId == null) return@launch
-                        val scope = boardPreferenceScope(viewerId)
                         val viewer = stateReducer.state.value.dataViewState()?.viewerById(viewerId)
                         val clearLocalColumn: () -> Unit = {
                             if (scope != null && userSettingsRepository.getBoardRelation(scope, "column") != null) {
@@ -5213,7 +5326,42 @@ if (effectiveType.recommendedLayout == ObjectType.Layout.SET || effectiveType.re
                 if (key != null && current.laneByItems.none { it.relationKey.key == key }) return
                 viewModelScope.launch {
                     val scope = boardPreferenceScope(viewerId) ?: return@launch
-                    userSettingsRepository.setBoardRelation(scope, "lane", key)
+                    if (isBoardGroupingSwapped(scope)) {
+                        val column = current.groupByItems.firstOrNull { it.isChecked }?.relationKey?.key
+                        userSettingsRepository.setBoardGrouping(scope, column, key)
+                    } else {
+                        userSettingsRepository.setBoardRelation(scope, "lane", key)
+                    }
+                    boardPreferenceRevision.update { it + 1 }
+                }
+            }
+
+            ViewerLayoutWidgetUi.Action.SwapBoardAxes -> {
+                val current = viewerLayoutWidgetState.value
+                val viewerId = current.viewer ?: return
+                if (!current.canSwapBoardAxes) return
+                viewModelScope.launch {
+                    val scope = boardPreferenceScope(viewerId) ?: return@launch
+                    val previous = isBoardGroupingSwapped(scope)
+                    userSettingsRepository.setBoardRelation(scope, "swapped", if (previous) null else "true")
+                    boardPreferenceRevision.update { it + 1 }
+                }
+            }
+
+            ViewerLayoutWidgetUi.Action.CardColorByMenu -> {
+                val current = viewerLayoutWidgetState.value
+                viewerLayoutWidgetState.value = current.copy(showCardColorByMenu = !current.showCardColorByMenu)
+            }
+
+            is ViewerLayoutWidgetUi.Action.CardColorByUpdate -> {
+                val current = viewerLayoutWidgetState.value
+                viewerLayoutWidgetState.value = current.copy(showCardColorByMenu = false)
+                val viewerId = current.viewer ?: return
+                val key = action.item?.relationKey?.key
+                if (key != null && current.cardColorByItems.none { it.relationKey.key == key }) return
+                viewModelScope.launch {
+                    val scope = boardPreferenceScope(viewerId) ?: return@launch
+                    userSettingsRepository.setBoardRelation(scope, "cardColor", key)
                     boardPreferenceRevision.update { it + 1 }
                 }
             }

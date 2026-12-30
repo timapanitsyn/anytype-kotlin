@@ -223,6 +223,32 @@ private fun ViewerLayoutContent(
                 onClick = { action(ViewerLayoutWidgetUi.Action.LaneByMenu) },
                 arrow = painterResource(id = R.drawable.ic_arrow_disclosure_18)
             )
+            if (currentState.canSwapBoardAxes) {
+                Divider()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .noRippleThrottledClickable { action(ViewerLayoutWidgetUi.Action.SwapBoardAxes) }
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        text = stringResource(R.string.board_swap_axes),
+                        style = UXBody,
+                        color = colorResource(R.color.text_primary)
+                    )
+                }
+            }
+            Divider()
+            ColumnItem(
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp),
+                title = stringResource(id = R.string.board_color_cards_by),
+                value = currentState.cardColorByItems.firstOrNull { it.isChecked }?.name
+                    ?: stringResource(id = R.string.none),
+                onClick = { action(ViewerLayoutWidgetUi.Action.CardColorByMenu) },
+                arrow = painterResource(id = R.drawable.ic_arrow_disclosure_18)
+            )
             Divider()
             LayoutSwitcherItem(
                 text = stringResource(id = R.string.color_columns),

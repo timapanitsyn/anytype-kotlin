@@ -86,6 +86,9 @@ interface UserSettingsCache {
 
     fun getBoardRelation(scope: String, axis: String): String? = null
     fun setBoardRelation(scope: String, axis: String, relation: String?) = Unit
+    fun setBoardGrouping(scope: String, column: String?, lane: String?) = Unit
+    fun getBoardGroupIds(scope: String, preference: String): List<String> = emptyList()
+    fun setBoardGroupIds(scope: String, preference: String, ids: List<String>) = Unit
 
     suspend fun getFileDownloadLimit(): FileDownloadLimit
     suspend fun setFileDownloadLimit(limit: FileDownloadLimit)

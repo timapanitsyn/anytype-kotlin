@@ -3,6 +3,7 @@ package com.anytypeio.anytype.presentation.sets.main
 import com.anytypeio.anytype.core_models.Block
 import com.anytypeio.anytype.core_models.DVViewer
 import com.anytypeio.anytype.core_models.DataViewGroup
+import com.anytypeio.anytype.core_models.DVFilterCondition
 import com.anytypeio.anytype.core_models.ObjectType
 import com.anytypeio.anytype.core_models.ObjectViewDetails
 import com.anytypeio.anytype.core_models.ObjectWrapper
@@ -15,6 +16,7 @@ import com.anytypeio.anytype.core_models.StubTitle
 import com.anytypeio.anytype.domain.base.Either
 import com.anytypeio.anytype.domain.base.Resultat
 import com.anytypeio.anytype.domain.library.StoreSearchParams
+import com.anytypeio.anytype.presentation.sets.BOARD_EMPTY_GROUP_ID
 import com.anytypeio.anytype.presentation.relations.ObjectSetConfig
 import com.anytypeio.anytype.presentation.sets.DataViewViewState
 import com.anytypeio.anytype.presentation.sets.ViewEditAction
@@ -30,8 +32,11 @@ import org.junit.Before
 import org.junit.Test
 import org.mockito.MockitoAnnotations
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
 import org.mockito.kotlin.stub
 import org.mockito.kotlin.times
@@ -150,6 +155,118 @@ class ObjectSetBoardSubscriptionTest : ObjectSetViewModelTestSetup() {
         vm.onBoardColumnLoadMore("g1")
 
         verify(boardRecordsSubscriptionContainer).loadMore("g1", ObjectSetConfig.DEFAULT_LIMIT)
+    }
+
+    @Test
+    fun `tag board without rows subscribes to one membership column per tag and stores order locally`() = runTest {
+        stubBoardCollection()
+        givenGroupRelationFormat(RelationFormat.TAG)
+        boardGroupSubscriptionContainer.stub {
+            on { observe(any()) } doReturn flowOf(
+                listOf(DataViewGroup("legacy-combination", DataViewGroup.Value.Tag(listOf("tag1", "tag2"))))
+            )
+        }
+        boardRecordsSubscriptionContainer.stub { on { observe(any()) } doReturn flowOf(emptyMap()) }
+        val vm = givenViewModel()
+        vm.onStart(view = boardViewerId)
+        advanceUntilIdle()
+
+        verify(boardRecordsSubscriptionContainer, atLeastOnce()).observe(argThat {
+            columns.map { it.columnId }.toSet() == setOf(BOARD_EMPTY_GROUP_ID, "tag1", "tag2") &&
+                columns.filterNot { it.columnId == BOARD_EMPTY_GROUP_ID }.all {
+                    it.filter.condition == DVFilterCondition.IN && it.filter.value == listOf(it.columnId)
+                }
+        })
+        val board = (vm.currentViewer.value as DataViewViewState.Collection.Default).viewer as Viewer.Board
+        assertTrue(board.canAddColumns)
+        assertTrue(board.lanes.isEmpty())
+        val ordered = listOf("tag2", "tag1", BOARD_EMPTY_GROUP_ID)
+
+        vm.onBoardColumnsReordered(board, ordered)
+        advanceUntilIdle()
+
+        verify(userSettingsRepository).setBoardGroupIds(
+            argThat { contains(accountId) && contains(defaultSpace) && contains(root) && contains(boardViewerId) && contains(groupRelationKey) },
+            eq("order"),
+            eq(ordered)
+        )
+        verifyNoInteractions(updateDataViewGroupOrder, setObjectDetails)
+    }
+
+    @Test
+    fun `native status column order writes the synced view groups`() = runTest {
+        stubBoardCollection()
+        givenGroupRelationFormat(RelationFormat.STATUS)
+        boardGroupSubscriptionContainer.stub {
+            on { observe(any()) } doReturn flowOf(
+                listOf(
+                    DataViewGroup(BOARD_EMPTY_GROUP_ID, DataViewGroup.Value.Empty),
+                    DataViewGroup("status1", DataViewGroup.Value.Status("option1")),
+                    DataViewGroup("status2", DataViewGroup.Value.Status("option2"))
+                )
+            )
+        }
+        boardRecordsSubscriptionContainer.stub { on { observe(any()) } doReturn flowOf(emptyMap()) }
+        updateDataViewGroupOrder.stub {
+            onBlocking { async(any()) } doReturn Resultat.Success(Payload(context = root, events = emptyList()))
+        }
+        val vm = givenViewModel()
+        vm.onStart(view = boardViewerId)
+        advanceUntilIdle()
+        val board = (vm.currentViewer.value as DataViewViewState.Collection.Default).viewer as Viewer.Board
+        val ordered = listOf("status2", BOARD_EMPTY_GROUP_ID, "status1")
+
+        vm.onBoardColumnsReordered(board, ordered)
+        advanceUntilIdle()
+
+        verifyBlocking(updateDataViewGroupOrder) {
+            async(argThat {
+                ctx == root && groupOrder.viewId == boardViewerId &&
+                    groupOrder.viewGroups.map { it.groupId } == ordered &&
+                    groupOrder.viewGroups.map { it.index } == listOf(0, 1, 2)
+            })
+        }
+        verify(userSettingsRepository, never()).setBoardGroupIds(any(), any(), any())
+    }
+
+    @Test
+    fun `row collapse restores the local preference after reopening`() = runTest {
+        stubBoardCollection()
+        givenGroupRelationFormat(RelationFormat.STATUS)
+        storeOfRelations.merge(listOf(StubRelationObject(key = "owner", format = RelationFormat.OBJECT)))
+        var stored: List<String> = emptyList()
+        userSettingsRepository.stub {
+            on { getBoardRelation(any(), eq("lane")) } doReturn "owner"
+            on { getBoardGroupIds(any(), eq("collapsed")) } doAnswer { stored }
+        }
+        boardGroupSubscriptionContainer.stub {
+            on { observe(any()) } doReturn flowOf(
+                listOf(DataViewGroup("status1", DataViewGroup.Value.Status("option1")))
+            )
+        }
+        boardRecordsSubscriptionContainer.stub { on { observe(any()) } doReturn flowOf(emptyMap()) }
+        val vm = givenViewModel()
+        vm.onStart(view = boardViewerId)
+        advanceUntilIdle()
+
+        fun currentBoard() = (vm.currentViewer.value as DataViewViewState.Collection.Default).viewer as Viewer.Board
+
+        vm.onBoardLaneCollapsedChanged(currentBoard(), BOARD_EMPTY_GROUP_ID, collapsed = true)
+        advanceUntilIdle()
+        verify(userSettingsRepository).setBoardGroupIds(
+            argThat { contains(accountId) && contains(defaultSpace) && contains(root) && contains(boardViewerId) &&
+                contains(groupRelationKey) && contains("owner") },
+            eq("collapsed"),
+            eq(listOf(BOARD_EMPTY_GROUP_ID))
+        )
+        stored = listOf(BOARD_EMPTY_GROUP_ID)
+        vm.onStop()
+        advanceUntilIdle()
+        vm.onStart(view = boardViewerId)
+        advanceUntilIdle()
+
+        assertEquals(setOf(BOARD_EMPTY_GROUP_ID), currentBoard().collapsedLaneIds)
+        verifyNoInteractions(updateDataViewGroupOrder, setObjectDetails)
     }
 
     @Test

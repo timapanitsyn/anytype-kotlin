@@ -95,7 +95,10 @@ suspend fun DVViewer.render(
     boardAxes: BoardAxes? = null,
     boardLaneIds: Map<Id, Set<Id>> = emptyMap(),
     boardAxisObjects: Map<Id, ObjectWrapper.Basic> = emptyMap(),
-    canMoveBoardCards: Boolean = true
+    canMoveBoardCards: Boolean = true,
+    boardColumnOrder: List<Id> = emptyList(),
+    boardCollapsedLaneIds: Set<Id> = emptySet(),
+    canReorderBoardColumns: Boolean = false
 ): Viewer {
     return when (type) {
         DVViewerType.GRID -> {
@@ -156,21 +159,24 @@ suspend fun DVViewer.render(
             val column = boardAxes?.column
             val lane = boardAxes?.lane
             val localColumns = boardAxes?.usesLocalColumns == true
+            val usesNativeOrder = !localColumns && (column == null || column.key == groupRelationKey)
             val columns = buildBoardViews(
                 relations = dataViewRelations,
                 urlBuilder = builder,
                 objectStore = store,
-                objectOrders = if (localColumns) emptyList() else objectOrders,
+                objectOrders = if (usesNativeOrder) objectOrders else emptyList(),
                 storeOfRelations = storeOfRelations,
                 fieldParser = fieldParser,
                 storeOfObjectTypes = storeOfObjectTypes,
                 stringResourceProvider = stringResourceProvider,
                 groupOptions = boardGroupOptions,
-                groupOrder = if (localColumns) null else boardGroupOrder,
+                groupOrder = if (usesNativeOrder) boardGroupOrder else null,
                 groups = boardGroups,
                 recordsByColumn = boardRecordsByColumn,
                 countsByColumn = boardCountsByColumn,
-                axisObjects = boardAxisObjects
+                axisObjects = boardAxisObjects,
+                cardColorKey = boardAxes?.cardColorKey,
+                columnOrder = boardColumnOrder
             )
             Viewer.Board(
                 id = id,
@@ -183,6 +189,8 @@ suspend fun DVViewer.render(
                 canAddRows = lane?.canAdd == true,
                 canMove = canMoveBoardCards && (column?.isReadOnly != true || lane?.isReadOnly == false),
                 usesLocalColumnGroups = localColumns,
+                canReorderColumns = canReorderBoardColumns,
+                collapsedLaneIds = boardCollapsedLaneIds,
                 emptyColumnId = if (boardGroups.any { it.value is DataViewGroup.Value.Checkbox }) null
                     else boardGroups.firstOrNull { it.value is DataViewGroup.Value.Empty }?.id ?: BOARD_EMPTY_GROUP_ID,
                 lanes = lane?.let {

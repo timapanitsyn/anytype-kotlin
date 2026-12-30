@@ -147,7 +147,9 @@ sealed class Viewer {
         val canAddRows: Boolean = false,
         val canMove: Boolean = true,
         val usesLocalColumnGroups: Boolean = false,
-        val emptyColumnId: Id? = null
+        val emptyColumnId: Id? = null,
+        val canReorderColumns: Boolean = false,
+        val collapsedLaneIds: Set<Id> = emptySet()
     ) : Viewer() {
         data class Column(
             val id: String,
@@ -174,7 +176,8 @@ sealed class Viewer {
             val name: String,
             val icon: ObjectIcon,
             val relations: List<DefaultObjectRelationValueView>,
-            val hideIcon: Boolean
+            val hideIcon: Boolean,
+            val backgroundColor: String? = null
         )
     }
 

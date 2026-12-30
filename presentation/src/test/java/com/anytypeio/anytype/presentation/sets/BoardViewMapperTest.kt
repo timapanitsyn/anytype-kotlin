@@ -48,6 +48,81 @@ class BoardViewMapperTest {
     }
 
     @Test
+    fun `reordering native columns keeps hidden slots and customized backgrounds`() {
+        val previous = listOf(
+            ViewGroup("one", 0, false, "yellow"),
+            ViewGroup("hidden", 1, true, "blue"),
+            ViewGroup("two", 2, false, "")
+        )
+        val reordered = reorderedBoardViewGroups(
+            knownIds = listOf("two", "one", "hidden", BOARD_EMPTY_GROUP_ID),
+            previous = previous,
+            orderedVisibleIds = listOf(BOARD_EMPTY_GROUP_ID, "two", "one")
+        )
+        assertEquals(
+            listOf(
+                ViewGroup(BOARD_EMPTY_GROUP_ID, 0, false, ""),
+                ViewGroup("hidden", 1, true, "blue"),
+                ViewGroup("two", 2, false, ""),
+                ViewGroup("one", 3, false, "yellow")
+            ),
+            reordered
+        )
+    }
+
+    @Test
+    fun `tag cards appear in both columns and take color from a different property`() = runTest {
+        val viewer = DVViewer(
+            id = "board",
+            name = "Board",
+            type = Block.Content.DataView.Viewer.Type.BOARD,
+            sorts = emptyList(),
+            filters = emptyList(),
+            viewerRelations = emptyList(),
+            groupRelationKey = "tags"
+        )
+        val store = DefaultObjectStore()
+        store.merge(
+            objects = listOf(
+                ObjectWrapper.Basic(
+                    mapOf(
+                        Relations.ID to "card",
+                        Relations.NAME to "Card",
+                        "tags" to listOf("tag1", "tag2"),
+                        "priority" to listOf("removed", "unsupported", "priority1", "priority2")
+                    )
+                )
+            ),
+            dependencies = emptyList(),
+            subscriptions = emptyList()
+        )
+        val options = mapOf("tag1" to "blue", "tag2" to "teal", "unsupported" to "black",
+            "priority1" to "red", "priority2" to "yellow").mapValues { (id, color) ->
+            ObjectWrapper.Option(mapOf(Relations.ID to id, Relations.NAME to id, Relations.RELATION_OPTION_COLOR to color))
+        }
+        val columns = viewer.buildBoardViews(
+            relations = emptyList(),
+            urlBuilder = UrlBuilderImpl(gateway),
+            objectStore = store,
+            objectOrders = emptyList(),
+            storeOfRelations = DefaultStoreOfRelations(),
+            fieldParser = fieldParser,
+            storeOfObjectTypes = storeOfObjectTypes,
+            stringResourceProvider = stringResourceProvider,
+            groupOptions = options,
+            groups = tagBoardGroups(listOf(DataViewGroup("pair", DataViewGroup.Value.Tag(listOf("tag1", "tag2"))))),
+            recordsByColumn = mapOf("tag1" to listOf("card"), "tag2" to listOf("card")),
+            cardColorKey = "priority",
+            columnOrder = listOf("tag2", "tag1")
+        )
+
+        assertEquals(listOf("tag2", "tag1", BOARD_EMPTY_GROUP_ID), columns.map { it.id })
+        assertEquals(listOf("card", "card"), columns.flatMap { it.cards }.map { it.objectId })
+        assertEquals(listOf("red", "red"), columns.flatMap { it.cards }.map { it.backgroundColor })
+        assertTrue(columns.all { it.backgroundColor == null })
+    }
+
+    @Test
     fun `lane cards keep column order and appear in each matching row`() = runTest {
         val rowKey = "owner"
         val store = DefaultObjectStore()

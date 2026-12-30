@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="board_group_rows_by">Group rows by</string>
+    <string name="board_swap_axes">Swap columns and rows</string>
+    <string name="board_color_cards_by">Color cards by</string>
 </resources>

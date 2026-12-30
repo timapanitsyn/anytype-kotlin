@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="board_group_rows_by">Группировать строки по</string>
+    <string name="board_swap_axes">Поменять столбцы и строки местами</string>
+    <string name="board_color_cards_by">Цвет карточек по свойству</string>
 </resources>

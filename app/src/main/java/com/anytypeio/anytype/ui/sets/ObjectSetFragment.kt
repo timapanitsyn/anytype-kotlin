@@ -402,7 +402,10 @@ open class ObjectSetFragment :
             // drag). See BoardViewWidget.
             binding.boardView.apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-                onCardClick = { id -> vm.onObjectHeaderClicked(id) }
+                onCardClick = { id ->
+                    retainScrollState()
+                    vm.onObjectHeaderClicked(id)
+                }
                 onCardMoved = { cardId, sourceColumnId, targetColumnId, targetOrderedIds ->
                     vm.onBoardCardDropped(cardId, sourceColumnId, targetColumnId, targetOrderedIds)
                 }
@@ -413,6 +416,12 @@ open class ObjectSetFragment :
                 onCreateInColumn = { columnId -> vm.onBoardCreateObjectInColumn(columnId) }
                 onCardMovedBetweenCells = vm::onBoardCardMovedBetweenCells
                 onCreateInCell = vm::onBoardCreateObjectInCell
+                onColumnOrderChanged = { ids ->
+                    (activeViewer as? Viewer.Board)?.let { vm.onBoardColumnsReordered(it, ids) }
+                }
+                onLaneCollapsedChanged = { id, collapsed ->
+                    (activeViewer as? Viewer.Board)?.let { vm.onBoardLaneCollapsedChanged(it, id, collapsed) }
+                }
             }
             binding.topToolbar.container.setOnClickListener {
                 WidgetOverlayFragment.show(parentFragmentManager, space)

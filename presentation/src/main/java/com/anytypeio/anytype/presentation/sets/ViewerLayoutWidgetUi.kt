@@ -31,7 +31,10 @@ data class ViewerLayoutWidgetUi(
     /** Kanban: visibility of the nested "Group by" relation picker. */
     val showGroupByMenu: Boolean = false,
     val laneByItems: List<State.GroupBy> = emptyList(),
-    val showLaneByMenu: Boolean = false
+    val showLaneByMenu: Boolean = false,
+    val canSwapBoardAxes: Boolean = false,
+    val cardColorByItems: List<State.GroupBy> = emptyList(),
+    val showCardColorByMenu: Boolean = false
 ) {
 
     fun dismiss() = copy(showWidget = false)
@@ -48,7 +51,10 @@ data class ViewerLayoutWidgetUi(
         groupBackgroundColors = State.Toggle.ColorColumns(false),
         showGroupByMenu = false,
         laneByItems = emptyList(),
-        showLaneByMenu = false
+        showLaneByMenu = false,
+        canSwapBoardAxes = false,
+        cardColorByItems = emptyList(),
+        showCardColorByMenu = false
     )
 
     companion object {
@@ -124,6 +130,9 @@ data class ViewerLayoutWidgetUi(
         data class GroupByUpdate(val item: State.GroupBy) : Action()
         data object LaneByMenu : Action()
         data class LaneByUpdate(val item: State.GroupBy?) : Action()
+        data object SwapBoardAxes : Action()
+        data object CardColorByMenu : Action()
+        data class CardColorByUpdate(val item: State.GroupBy?) : Action()
     }
 }
 
@@ -157,6 +166,9 @@ suspend fun ViewerLayoutWidgetUi.updateState(
         groupByItems = groups,
         laneByItems = groups.filter { it.format in BOARD_LANE_FORMATS && it.relationKey.key != columnKey }
             .map { it.copy(isChecked = it.relationKey.key == boardAxes?.lane?.key) },
+        canSwapBoardAxes = boardAxes?.canSwap == true,
+        cardColorByItems = groups.filter { it.format in BOARD_CARD_COLOR_FORMATS }
+            .map { it.copy(isChecked = it.relationKey.key == boardAxes?.cardColorKey) }
     )
 }
 

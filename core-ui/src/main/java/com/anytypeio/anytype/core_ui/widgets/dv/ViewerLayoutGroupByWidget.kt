@@ -46,7 +46,7 @@ fun ViewerLayoutGroupByWidget(
 ) {
     val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    if (uiState.showGroupByMenu || uiState.showLaneByMenu) {
+    if (uiState.showGroupByMenu || uiState.showLaneByMenu || uiState.showCardColorByMenu) {
         ModalBottomSheet(
             sheetMaxWidth = contentWidthDp(),
             modifier = Modifier
@@ -71,14 +71,15 @@ private fun ColumnScope.GroupByContent(
     action: (ViewerLayoutWidgetUi.Action) -> Unit,
 ) {
     val lazyListState = rememberLazyListState()
-    val isLanePicker = uiState.showLaneByMenu
-    val options = if (isLanePicker) uiState.laneByItems else uiState.groupByItems
+    val (title, options, allowNone) = when {
+        uiState.showLaneByMenu -> Triple(R.string.board_group_rows_by, uiState.laneByItems, true)
+        uiState.showCardColorByMenu -> Triple(R.string.board_color_cards_by, uiState.cardColorByItems, true)
+        else -> Triple(R.string.view_layout_group_by_widget_title, uiState.groupByItems, false)
+    }
     Spacer(modifier = Modifier.height(12.dp))
     Text(
         modifier = Modifier.align(Alignment.CenterHorizontally),
-        text = stringResource(
-            if (isLanePicker) R.string.board_group_rows_by else R.string.view_layout_group_by_widget_title
-        ),
+        text = stringResource(title),
         style = Title1,
         color = colorResource(R.color.text_primary)
     )
@@ -88,13 +89,16 @@ private fun ColumnScope.GroupByContent(
             .fillMaxWidth()
             .padding(top = 12.dp)
     ) {
-        if (isLanePicker) {
+        if (allowNone) {
             item {
                 GroupByItem(
                     text = stringResource(R.string.none),
                     iconDrawableRes = null,
                     checked = options.none { it.isChecked }
-                ) { action(ViewerLayoutWidgetUi.Action.LaneByUpdate(null)) }
+                ) {
+                    action(if (uiState.showCardColorByMenu) ViewerLayoutWidgetUi.Action.CardColorByUpdate(null)
+                        else ViewerLayoutWidgetUi.Action.LaneByUpdate(null))
+                }
             }
         }
         items(count = options.size, key = { index -> options[index].relationKey.key }) { idx ->
@@ -105,8 +109,11 @@ private fun ColumnScope.GroupByContent(
                 checked = item.isChecked
             ) {
                 action(
-                    if (isLanePicker) ViewerLayoutWidgetUi.Action.LaneByUpdate(item)
-                    else ViewerLayoutWidgetUi.Action.GroupByUpdate(item)
+                    when {
+                        uiState.showLaneByMenu -> ViewerLayoutWidgetUi.Action.LaneByUpdate(item)
+                        uiState.showCardColorByMenu -> ViewerLayoutWidgetUi.Action.CardColorByUpdate(item)
+                        else -> ViewerLayoutWidgetUi.Action.GroupByUpdate(item)
+                    }
                 )
             }
         }

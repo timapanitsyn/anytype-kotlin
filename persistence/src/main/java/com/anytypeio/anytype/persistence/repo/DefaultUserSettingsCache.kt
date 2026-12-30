@@ -993,6 +993,27 @@ class DefaultUserSettingsCache(
         prefs.edit().putString("prefs.board.$axis.$scope", relation).apply()
     }
 
+    override fun setBoardGrouping(scope: String, column: String?, lane: String?) {
+        prefs.edit()
+            .putString("prefs.board.column.$scope", column)
+            .putString("prefs.board.lane.$scope", lane)
+            .remove("prefs.board.swapped.$scope")
+            .apply()
+    }
+
+    override fun getBoardGroupIds(scope: String, preference: String): List<String> {
+        val encoded = prefs.getString("prefs.board.groups.$preference.$scope", null) ?: return emptyList()
+        return runCatching {
+            val array = org.json.JSONArray(encoded)
+            List(array.length()) { index -> array.getString(index) }
+        }.getOrDefault(emptyList())
+    }
+
+    override fun setBoardGroupIds(scope: String, preference: String, ids: List<String>) {
+        val encoded = ids.takeIf { it.isNotEmpty() }?.let { org.json.JSONArray(it).toString() }
+        prefs.edit().putString("prefs.board.groups.$preference.$scope", encoded).apply()
+    }
+
     override suspend fun getFileDownloadLimit(): FileDownloadLimit =
         FileDownloadLimit.fromStorageKey(prefs.getString(FILE_DOWNLOAD_LIMIT_KEY, null))
 

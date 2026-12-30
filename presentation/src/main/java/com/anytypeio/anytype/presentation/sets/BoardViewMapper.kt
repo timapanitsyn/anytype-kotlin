@@ -4,11 +4,13 @@ import com.anytypeio.anytype.core_models.DVViewer
 import com.anytypeio.anytype.core_models.DataViewGroup
 import com.anytypeio.anytype.core_models.GroupOrder
 import com.anytypeio.anytype.core_models.Id
+import com.anytypeio.anytype.core_models.Key
 import com.anytypeio.anytype.core_models.ObjectOrder
 import com.anytypeio.anytype.core_models.ObjectWrapper
 import com.anytypeio.anytype.core_models.RelationFormat
 import com.anytypeio.anytype.core_models.Relations
 import com.anytypeio.anytype.core_models.UrlBuilder
+import com.anytypeio.anytype.core_models.ViewGroup
 import com.anytypeio.anytype.core_models.ui.objectIcon
 import com.anytypeio.anytype.domain.objects.ObjectStore
 import com.anytypeio.anytype.domain.objects.StoreOfObjectTypes
@@ -16,6 +18,7 @@ import com.anytypeio.anytype.domain.objects.StoreOfRelations
 import com.anytypeio.anytype.domain.primitives.FieldParser
 import com.anytypeio.anytype.domain.resources.StringResourceProvider
 import com.anytypeio.anytype.planning.laneMembership
+import com.anytypeio.anytype.planning.firstCardColor
 import com.anytypeio.anytype.presentation.sets.model.Viewer
 
 /**
@@ -58,7 +61,9 @@ suspend fun DVViewer.buildBoardViews(
     // Per-column record ids + backend totals, one paged subscription per column (keyed by column id).
     recordsByColumn: Map<Id, List<Id>> = emptyMap(),
     countsByColumn: Map<Id, Int> = emptyMap(),
-    axisObjects: Map<Id, ObjectWrapper.Basic> = emptyMap()
+    axisObjects: Map<Id, ObjectWrapper.Basic> = emptyMap(),
+    cardColorKey: Key? = null,
+    columnOrder: List<Id> = emptyList()
 ): List<Viewer.Board.Column> {
     if (groups.isEmpty()) return emptyList()
     return buildColumnsFromGroups(
@@ -74,7 +79,9 @@ suspend fun DVViewer.buildBoardViews(
         stringResourceProvider = stringResourceProvider,
         groupOptions = groupOptions,
         groupOrder = groupOrder,
-        axisObjects = axisObjects
+        axisObjects = axisObjects,
+        cardColorKey = cardColorKey,
+        columnOrder = columnOrder
     )
 }
 
@@ -93,7 +100,9 @@ private suspend fun DVViewer.buildColumnsFromGroups(
     stringResourceProvider: StringResourceProvider,
     groupOptions: Map<Id, ObjectWrapper.Option>,
     groupOrder: GroupOrder?,
-    axisObjects: Map<Id, ObjectWrapper.Basic>
+    axisObjects: Map<Id, ObjectWrapper.Basic>,
+    cardColorKey: Key?,
+    columnOrder: List<Id>
 ): List<Viewer.Board.Column> {
     val filteredRelations = filteredRelations(relations)
     val emptyGroupId = groups.firstOrNull { it.value is DataViewGroup.Value.Empty }?.id ?: BOARD_EMPTY_GROUP_ID
@@ -116,7 +125,13 @@ private suspend fun DVViewer.buildColumnsFromGroups(
             .filter { it.isValid }
             .sortedBy { orderIndex[it.id] ?: Int.MAX_VALUE }
             .map { obj ->
-                obj.toCard(urlBuilder, viewerRelations, objectStore, filteredRelations, fieldParser, storeOfObjectTypes, hideIcon)
+                val color = cardColorKey?.let { key ->
+                    firstCardColor(boardLinkIds(obj.map[key]).mapNotNull { groupOptions[it]?.color })
+                }
+                obj.toCard(
+                    urlBuilder, viewerRelations, objectStore, filteredRelations, fieldParser,
+                    storeOfObjectTypes, hideIcon, color
+                )
             }
         val linkedObject = (group?.value as? DataViewGroup.Value.Link)
             ?.takeIf { it.format == RelationFormat.OBJECT }
@@ -134,7 +149,7 @@ private suspend fun DVViewer.buildColumnsFromGroups(
     }
 
     val viewGroups = groupOrder?.viewGroups.orEmpty()
-    return when {
+    val visible = when {
         // Manual arrangement (drag / hide) always wins.
         viewGroups.isNotEmpty() -> applyGroupOrder(columns, groupOrder)
         // Tag (multi-select) boards: the backend returns groups in local-DB order,
@@ -144,6 +159,9 @@ private suspend fun DVViewer.buildColumnsFromGroups(
         // Other boards (status / checkbox): keep the backend order as-is.
         else -> columns
     }
+    if (columnOrder.isEmpty()) return visible
+    val rank = columnOrder.withIndex().associate { it.value to it.index }
+    return visible.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
 }
 
 /**
@@ -254,7 +272,8 @@ private suspend fun ObjectWrapper.Basic.toCard(
     filteredRelations: List<ObjectWrapper.Relation>,
     fieldParser: FieldParser,
     storeOfObjectTypes: StoreOfObjectTypes,
-    hideIcon: Boolean
+    hideIcon: Boolean,
+    backgroundColor: String?
 ): Viewer.Board.Card {
     val content = buildCardContent(
         urlBuilder = urlBuilder,
@@ -269,7 +288,8 @@ private suspend fun ObjectWrapper.Basic.toCard(
         name = content.name,
         icon = content.icon,
         relations = content.relations,
-        hideIcon = hideIcon
+        hideIcon = hideIcon,
+        backgroundColor = backgroundColor
     )
 }
 
@@ -287,6 +307,26 @@ private fun applyGroupOrder(
     return columns
         .filter { it.id !in hidden }
         .sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+}
+
+internal fun reorderedBoardViewGroups(
+    knownIds: List<Id>,
+    previous: List<ViewGroup>,
+    orderedVisibleIds: List<Id>
+): List<ViewGroup> {
+    val byId = previous.associateBy { it.groupId }
+    val slots = (previous.sortedBy { it.index }.map { it.groupId } + knownIds).distinct()
+    val visible = orderedVisibleIds.toSet()
+    val newOrder = orderedVisibleIds.iterator()
+    return slots.mapIndexed { index, slot ->
+        val id = if (slot in visible) newOrder.next() else slot
+        byId[id]?.copy(index = index) ?: ViewGroup(
+            groupId = id,
+            index = index,
+            isHidden = false,
+            backgroundColor = ""
+        )
+    }
 }
 
 // endregion

@@ -229,6 +229,15 @@ class UserSettingsDataRepository(private val cache: UserSettingsCache) : UserSet
     override fun setBoardRelation(scope: String, axis: String, relation: String?) =
         cache.setBoardRelation(scope, axis, relation)
 
+    override fun setBoardGrouping(scope: String, column: String?, lane: String?) =
+        cache.setBoardGrouping(scope, column, lane)
+
+    override fun getBoardGroupIds(scope: String, preference: String): List<String> =
+        cache.getBoardGroupIds(scope, preference)
+
+    override fun setBoardGroupIds(scope: String, preference: String, ids: List<String>) =
+        cache.setBoardGroupIds(scope, preference, ids)
+
     override suspend fun getFileDownloadLimit(): FileDownloadLimit {
         return cache.getFileDownloadLimit()
     }

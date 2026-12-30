@@ -5,6 +5,8 @@ import com.anytypeio.anytype.core_models.DataViewGroup
 import com.anytypeio.anytype.core_models.RelationFormat
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class BoardAxesTest {
 
@@ -18,15 +20,29 @@ class BoardAxesTest {
     }
 
     @Test
-    fun `a tag lane board groups columns by individual tags`() {
+    fun `tag columns use individual membership even without lanes`() {
+        assertTrue(BoardAxes(BoardAxis("category", RelationFormat.TAG)).usesLocalColumns)
         val original = listOf(
             DataViewGroup("single", DataViewGroup.Value.Tag(listOf("tag1"))),
             DataViewGroup("pair", DataViewGroup.Value.Tag(listOf("tag1", "tag2")))
         )
         val columns = boardColumnQueries(tagBoardGroups(original), "category")
-        assertEquals(listOf("tag1", "tag2", BOARD_EMPTY_GROUP_ID), columns.map { it.columnId })
-        assertEquals(listOf(DVFilterCondition.IN, DVFilterCondition.IN, DVFilterCondition.EMPTY),
+        assertEquals(listOf(BOARD_EMPTY_GROUP_ID, "tag1", "tag2"), columns.map { it.columnId })
+        assertEquals(listOf(DVFilterCondition.EMPTY, DVFilterCondition.IN, DVFilterCondition.IN),
             columns.map { it.filter.condition })
+    }
+
+    @Test
+    fun `swapping changes axis orientation and keeps the independent card color property`() {
+        val column = BoardAxis("project", RelationFormat.OBJECT)
+        val lane = BoardAxis("status", RelationFormat.STATUS)
+        val axes = BoardAxes(column, lane, cardColorKey = "priority")
+        val swapped = axes.withSwappedAxes(true)
+
+        assertEquals(BoardAxes(lane, column, cardColorKey = "priority"), swapped)
+        assertEquals(axes, swapped.withSwappedAxes(true))
+        assertFalse(swapped.usesLocalColumns)
+        assertFalse(BoardAxes(BoardAxis("done", RelationFormat.CHECKBOX), lane).canSwap)
     }
 
     @Test

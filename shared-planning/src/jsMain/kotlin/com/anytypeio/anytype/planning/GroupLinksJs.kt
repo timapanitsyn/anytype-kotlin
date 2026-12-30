@@ -12,6 +12,10 @@ fun laneMembershipForJs(values: Array<String>, emptyId: String): Array<String> =
     laneMembership(values.asList(), emptyId).toTypedArray()
 
 @JsExport
+@JsName("firstCardColor")
+fun firstCardColorForJs(colors: Array<String>): String? = firstCardColor(colors.asList())
+
+@JsExport
 @JsName("changeLinks")
 fun changeLinksForJs(
     values: Array<String>,

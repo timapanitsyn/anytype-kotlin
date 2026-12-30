@@ -20,10 +20,19 @@ data class BoardAxis(
     val canAdd get() = usesMembership && maxCount != 1 && !isReadOnly
 }
 
-data class BoardAxes(val column: BoardAxis?, val lane: BoardAxis? = null) {
+data class BoardAxes(
+    val column: BoardAxis?,
+    val lane: BoardAxis? = null,
+    val cardColorKey: Key? = null
+) {
     val usesLocalColumns: Boolean
-        get() = column?.format == RelationFormat.OBJECT ||
-            (column?.format == RelationFormat.TAG && lane != null)
+        get() = column?.usesMembership == true
+
+    val canSwap: Boolean
+        get() = column?.format in BOARD_LANE_FORMATS && lane?.format in BOARD_LANE_FORMATS
+
+    fun withSwappedAxes(swapped: Boolean): BoardAxes =
+        if (swapped && canSwap) copy(column = lane, lane = column) else this
 }
 
 fun ObjectWrapper.Relation.toBoardAxis() = BoardAxis(
@@ -47,9 +56,17 @@ internal fun tagBoardGroups(groups: List<DataViewGroup>): List<DataViewGroup> {
     val tags = groups.flatMap { (it.value as? DataViewGroup.Value.Tag)?.ids.orEmpty() }
         .filter(String::isNotBlank)
         .distinct()
-    return groups.filter { it.value !is DataViewGroup.Value.Tag } +
+    val otherGroups = groups.filter { it.value !is DataViewGroup.Value.Tag }
+    val emptyGroup = if (otherGroups.none { it.value == DataViewGroup.Value.Empty }) {
+        listOf(DataViewGroup(BOARD_EMPTY_GROUP_ID, DataViewGroup.Value.Empty))
+    } else {
+        emptyList()
+    }
+    return emptyGroup + otherGroups +
         tags.map { DataViewGroup(it, DataViewGroup.Value.Link(it, RelationFormat.TAG)) }
 }
+
+internal val BOARD_CARD_COLOR_FORMATS = setOf(RelationFormat.STATUS, RelationFormat.TAG)
 
 internal fun computeBoardLinkChange(
     axis: BoardAxis,

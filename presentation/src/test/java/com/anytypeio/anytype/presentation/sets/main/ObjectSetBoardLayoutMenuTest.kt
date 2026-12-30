@@ -24,6 +24,7 @@ import org.mockito.MockitoAnnotations
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.stub
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.isNull
@@ -192,6 +193,55 @@ class ObjectSetBoardLayoutMenuTest : ObjectSetViewModelTestSetup() {
         verify(userSettingsRepository).setBoardRelation(any(), eq("lane"), eq("owner"))
         verify(userSettingsRepository).setBoardRelation(any(), eq("lane"), isNull())
         verifyNoInteractions(viewerDelegate)
+    }
+
+    @Test
+    fun `swapping twice changes only the local orientation setting`() = runTest {
+        stubBoardCollection()
+        var storedOrientation: String? = null
+        userSettingsRepository.stub {
+            on { getBoardRelation(any(), eq("swapped")) } doAnswer { storedOrientation }
+        }
+        val vm = givenViewModel()
+        vm.onStart(view = boardViewerId)
+        advanceUntilIdle()
+        vm.openLayoutWidgetOnBoard()
+        vm.viewerLayoutWidgetState.value = vm.viewerLayoutWidgetState.value.copy(canSwapBoardAxes = true)
+
+        vm.onViewerLayoutWidgetAction(ViewerLayoutWidgetUi.Action.SwapBoardAxes)
+        advanceUntilIdle()
+        storedOrientation = "true"
+        vm.onViewerLayoutWidgetAction(ViewerLayoutWidgetUi.Action.SwapBoardAxes)
+        advanceUntilIdle()
+
+        verify(userSettingsRepository).setBoardRelation(any(), eq("swapped"), eq("true"))
+        verify(userSettingsRepository).setBoardRelation(any(), eq("swapped"), isNull())
+        verifyNoInteractions(viewerDelegate, setObjectDetails)
+    }
+
+    @Test
+    fun `card color selection is independent of grouping and can be cleared`() = runTest {
+        stubBoardCollection()
+        val vm = givenViewModel()
+        vm.onStart(view = boardViewerId)
+        advanceUntilIdle()
+        vm.openLayoutWidgetOnBoard()
+        val color = ViewerLayoutWidgetUi.State.GroupBy(
+            RelationKey("priority"), "Priority", RelationFormat.STATUS, isChecked = false
+        )
+        vm.viewerLayoutWidgetState.value = vm.viewerLayoutWidgetState.value.copy(cardColorByItems = listOf(color))
+
+        vm.onViewerLayoutWidgetAction(ViewerLayoutWidgetUi.Action.CardColorByMenu)
+        assertTrue(vm.viewerLayoutWidgetState.value.showCardColorByMenu)
+        vm.onViewerLayoutWidgetAction(ViewerLayoutWidgetUi.Action.CardColorByUpdate(color))
+        advanceUntilIdle()
+        assertFalse(vm.viewerLayoutWidgetState.value.showCardColorByMenu)
+        vm.onViewerLayoutWidgetAction(ViewerLayoutWidgetUi.Action.CardColorByUpdate(null))
+        advanceUntilIdle()
+
+        verify(userSettingsRepository).setBoardRelation(any(), eq("cardColor"), eq("priority"))
+        verify(userSettingsRepository).setBoardRelation(any(), eq("cardColor"), isNull())
+        verifyNoInteractions(viewerDelegate, setObjectDetails)
     }
 
     @Test
