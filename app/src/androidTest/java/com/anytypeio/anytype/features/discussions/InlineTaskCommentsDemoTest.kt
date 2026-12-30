@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.FrameLayout
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,11 +21,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -62,6 +61,8 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnAttach
+import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.testing.FragmentScenario
 import androidx.fragment.app.testing.launchFragmentInContainer
@@ -193,16 +194,42 @@ class InlineTaskCommentsDemoFragment : Fragment() {
         val context = requireContext()
         val window = requireActivity().window
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        // Keep the Activity stationary; Compose consumes the IME inset once in the root.
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         val background = ContextCompat.getColor(context, CoreR.color.background_primary)
         val useDarkSystemIcons = ColorUtils.calculateLuminance(background) > 0.5
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = useDarkSystemIcons
             isAppearanceLightNavigationBars = useDarkSystemIcons
         }
-        return ComposeView(context).apply {
-            setContent { TaskWithInlineComments() }
+        val keepWindowStationary = {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        }
+        return FrameLayout(context).apply {
+            setBackgroundColor(background)
+            // Dock the entire Compose layout inside the visible part of the window.
+            ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+                val safe = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or
+                        WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+                )
+                view.updatePadding(safe.left, safe.top, safe.right, safe.bottom)
+                WindowInsetsCompat.CONSUMED
+            }
+            val content = ComposeView(context).apply {
+                setContent { TaskWithInlineComments(beforeReplyFocus = keepWindowStationary) }
+            }
+            addView(
+                content,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            doOnAttach { host ->
+                host.post {
+                    keepWindowStationary()
+                    ViewCompat.requestApplyInsets(host)
+                }
+            }
         }
     }
 }
@@ -242,7 +269,7 @@ private val comments = DiscussionsFixture.taskMessages.map { message ->
 }
 
 @Composable
-private fun TaskWithInlineComments() {
+private fun TaskWithInlineComments(beforeReplyFocus: () -> Unit) {
     val ink = colorResource(CoreR.color.text_primary)
     var thread by remember { mutableStateOf(comments) }
     var draft by remember { mutableStateOf("") }
@@ -269,6 +296,8 @@ private fun TaskWithInlineComments() {
 
     LaunchedEffect(selectedComment) {
         if (selectedComment != null) {
+            beforeReplyFocus()
+            withFrameNanos { }
             composerFocus.requestFocus()
             keyboard?.show()
         }
@@ -280,9 +309,6 @@ private fun TaskWithInlineComments() {
     Column(
         Modifier.fillMaxSize()
             .background(colorResource(CoreR.color.background_primary))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
     ) {
         AndroidView(
             factory = { context ->
