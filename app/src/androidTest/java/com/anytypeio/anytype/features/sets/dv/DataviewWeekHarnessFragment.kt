@@ -3,6 +3,7 @@ package com.anytypeio.anytype.features.sets.dv
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.ContextThemeWrapper
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +24,7 @@ import com.anytypeio.anytype.presentation.sets.model.Viewer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 import com.anytypeio.anytype.core_ui.R as CoreR
 
 /** Supplies deterministic calendar models to the same widget used by ObjectSetFragment. */
@@ -33,8 +35,13 @@ class DataviewWeekHarnessFragment : Fragment() {
     private var revision = 0
     private lateinit var model: Viewer.Board
     private val denseWeek get() = arguments?.getBoolean(ARG_DENSE_WEEK) == true
+    private val profilingWeek get() = arguments?.getBoolean(ARG_PROFILE_WEEK) == true
+    private val narrowYearBoundary get() = arguments?.getBoolean(ARG_NARROW_YEAR_BOUNDARY) == true
+    private val today get() = if (narrowYearBoundary) YEAR_BOUNDARY.plusDays(2) else TODAY
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        if (narrowYearBoundary) firstDay = YEAR_BOUNDARY
+        if (profilingWeek) revision = -1
         val configuration = Configuration(resources.configuration).apply { setLocale(russian) }
         val context = ContextThemeWrapper(requireContext(), R.style.AppTheme).apply {
             applyOverrideConfiguration(configuration)
@@ -43,7 +50,8 @@ class DataviewWeekHarnessFragment : Fragment() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             onWeekNavigate = { direction ->
                 navigation.add(direction)
-                firstDay = if (direction == 0) TODAY else firstDay.plusWeeks(direction.toLong())
+                firstDay = if (direction == 0) today.minusDays((today.dayOfWeek.value - 1).toLong())
+                    else firstDay.plusWeeks(direction.toLong())
                 publish()
             }
         }
@@ -58,7 +66,9 @@ class DataviewWeekHarnessFragment : Fragment() {
         }
         return FrameLayout(context).apply {
             setBackgroundColor(surface)
-            addView(board, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            val boardWidth = if (narrowYearBoundary) (300 * resources.displayMetrics.density).roundToInt()
+                else ViewGroup.LayoutParams.MATCH_PARENT
+            addView(board, FrameLayout.LayoutParams(boardWidth, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL))
             ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
                 val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
                 view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -70,7 +80,7 @@ class DataviewWeekHarnessFragment : Fragment() {
     private fun week(): Viewer.Board {
         val columns = List(7) { index ->
             val date = firstDay.plusDays(index.toLong())
-            val cards = if (denseWeek) denseCards(date.toString()) else when (date) {
+            val cards = if (denseWeek || profilingWeek) denseCards(date.toString()) else when (date) {
                 TODAY.minusWeeks(1) -> listOf(task("survey", PREVIOUS_TASK, "📐", ready))
                 TODAY -> listOf(
                     task("layouts", CURRENT_TASK, "📐", inProgress),
@@ -84,23 +94,33 @@ class DataviewWeekHarnessFragment : Fragment() {
                 else -> emptyList()
             }
             val label = date.format(dayLabel).replaceFirstChar { it.titlecase(russian) }
-            Viewer.Board.Column(date.toString(), label, cards = cards, count = cards.size)
+            Viewer.Board.Column(date.toString(), label, cards = cards, count = cards.size,
+                hasLoadedRecords = !profilingWeek || revision >= 0)
         }
-        val undated = if (denseWeek) denseCards(UNDATED_ID) else
+        val undated = if (denseWeek || profilingWeek) denseCards(UNDATED_ID) else
             listOf(task("reception", "Обновить визуализацию ресепшена", "🎨", inProgress))
-        val undatedColumn = Viewer.Board.Column(UNDATED_ID, "Без даты", cards = undated, count = undated.size)
+        val undatedColumn = Viewer.Board.Column(UNDATED_ID, "Без даты", cards = undated, count = undated.size,
+            hasLoadedRecords = !profilingWeek || revision >= 0)
         return Viewer.Board(
             id = "runtime-week",
             title = "Задачи по проектам",
-            columns = if (denseWeek) listOf(undatedColumn) + columns else columns + undatedColumn,
+            columns = if (denseWeek || profilingWeek || narrowYearBoundary) listOf(undatedColumn) + columns
+                else columns + undatedColumn,
             groupingKey = "deadline",
             usesLocalColumnGroups = true,
             canMove = false,
-            calendar = Viewer.Board.Week(firstDay = firstDay, today = TODAY)
+            calendar = Viewer.Board.Week(firstDay = firstDay, today = today)
         )
     }
 
-    private fun denseCards(columnId: String): List<Viewer.Board.Card> = List(24 + revision * 3) { index ->
+    private fun denseCards(columnId: String): List<Viewer.Board.Card> = List(
+        when {
+            !profilingWeek -> 24 + revision * 3
+            revision < 0 -> 0
+            columnId == UNDATED_ID -> 14
+            else -> 8
+        }
+    ) { index ->
         val title = if (index == 0) "Поставка $revision · $columnId" else "Проверить задачу ${index + 1}"
         task("$columnId-$index", title, "📋", if (index % 2 == 0) inProgress else review)
     }
@@ -113,6 +133,13 @@ class DataviewWeekHarnessFragment : Fragment() {
     fun publishNextBatch() {
         revision++
         publish()
+    }
+
+    fun undatedCardIndex(): Int? {
+        val saved = board.saveScrollState()
+        return saved.getStringArrayList("viewers").orEmpty().asReversed().firstNotNullOfOrNull { key ->
+            saved.getBundle(key)?.getBundle("anchors")?.getBundle(UNDATED_ID)?.getInt("index")
+        }
     }
 
     fun dayLabelsNear(viewport: WeekViewport): Set<String> =
@@ -140,12 +167,15 @@ class DataviewWeekHarnessFragment : Fragment() {
 
     companion object {
         private val TODAY = LocalDate.of(2027, 1, 11)
+        val YEAR_BOUNDARY: LocalDate = LocalDate.of(2026, 12, 28)
         private val russian = Locale.forLanguageTag("ru-RU")
         private val dayLabel = DateTimeFormatter.ofPattern("EEE, d MMM", russian)
         private val inProgress = StatusView("in-progress", "В работе", "blue")
         private val review = StatusView("review", "На проверке", "orange")
         private val ready = StatusView("ready", "Готово", "green")
         const val ARG_DENSE_WEEK = "dense-week"
+        const val ARG_PROFILE_WEEK = "profile-week"
+        const val ARG_NARROW_YEAR_BOUNDARY = "narrow-year-boundary"
         const val UNDATED_ID = "calendar-undated"
         const val TODAY_ID = "2027-01-11"
         const val PREVIOUS_TASK = "Уточнить обмеры раздевалок"
