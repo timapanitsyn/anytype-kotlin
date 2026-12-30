@@ -1,19 +1,13 @@
 package com.anytypeio.anytype.features.discussions
 
-import android.accessibilityservice.AccessibilityServiceInfo
-import android.graphics.Bitmap
 import android.graphics.Rect
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.InputDevice
 import android.view.LayoutInflater
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,7 +66,6 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.testing.FragmentScenario
 import androidx.fragment.app.testing.launchFragmentInContainer
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.anytypeio.anytype.R
 import com.anytypeio.anytype.core_models.Block
 import com.anytypeio.anytype.core_ui.R as CoreR
@@ -87,7 +80,10 @@ import com.anytypeio.anytype.core_ui.views.HeadlineTitle
 import com.anytypeio.anytype.core_ui.widgets.toolbar.ObjectTopToolbar
 import com.anytypeio.anytype.feature_discussions.R as DiscussionR
 import com.anytypeio.anytype.ui.discussions.DiscussionsFixture
-import java.io.File
+import com.anytypeio.anytype.ui.discussions.awaitScreenshotNode
+import com.anytypeio.anytype.ui.discussions.captureDiscussionScreenshot
+import com.anytypeio.anytype.ui.discussions.clickScreenshotNode
+import com.anytypeio.anytype.ui.discussions.withScreenshotAccessibility
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -100,12 +96,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class InlineTaskCommentsDemoTest {
     @Test
-    fun captureInlineTaskComments() {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val serviceInfo = automation.serviceInfo
-        val originalFlags = serviceInfo.flags
-        serviceInfo.flags = originalFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        automation.serviceInfo = serviceInfo
+    fun captureInlineTaskComments() = withScreenshotAccessibility {
         val scenario = launchFragmentInContainer<InlineTaskCommentsDemoFragment>(
             themeResId = R.style.AppTheme
         )
@@ -136,62 +127,17 @@ class InlineTaskCommentsDemoTest {
             capture("inline-task-reply.png")
         } finally {
             scenario.close()
-            serviceInfo.flags = originalFlags
-            automation.serviceInfo = serviceInfo
         }
     }
 
-    private fun click(label: String) {
-        val match = awaitLabel(label)
-        var target: AccessibilityNodeInfo? = match
-        while (target != null && !target.isClickable) target = target.parent
-        if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
-
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val bounds = Rect().also(match::getBoundsInScreen)
-        val downTime = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(
-                downTime, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0
-            )
-            try {
-                event.source = InputDevice.SOURCE_TOUCHSCREEN
-                assertTrue("Cannot tap $label", automation.injectInputEvent(event, true))
-            } finally {
-                event.recycle()
-            }
-        }
-    }
+    private fun click(label: String) = clickScreenshotNode(awaitLabel(label), label)
 
     private fun awaitLabel(label: String) = awaitNode(label) {
         it.text?.toString() == label || it.contentDescription?.toString() == label
     }
 
-    private fun awaitNode(
-        description: String,
-        matches: (AccessibilityNodeInfo) -> Boolean
-    ): AccessibilityNodeInfo {
-        fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-            if (node == null) return null
-            if (node.isVisibleToUser && matches(node) && !Rect().also(node::getBoundsInScreen).isEmpty) return node
-            for (index in 0 until node.childCount) {
-                val found = find(node.getChild(index))
-                if (found != null) return found
-            }
-            return null
-        }
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        do {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) automation.clearCache()
-            val match = automation.windows.asSequence()
-                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-                .firstNotNullOfOrNull { find(it.root) } ?: find(automation.rootInActiveWindow)
-            if (match != null) return match
-            SystemClock.sleep(80)
-        } while (SystemClock.uptimeMillis() < deadline)
-        error("No visible accessibility node for $description")
-    }
+    private fun awaitNode(description: String, matches: (AccessibilityNodeInfo) -> Boolean) =
+        awaitScreenshotNode(description, 5_000, matches = matches)
 
     private fun awaitKeyboard(scenario: FragmentScenario<InlineTaskCommentsDemoFragment>) {
         val deadline = SystemClock.uptimeMillis() + 5_000
@@ -231,20 +177,10 @@ class InlineTaskCommentsDemoTest {
         error("Reply layout overlaps system insets. Toolbar=$toolbar, status=$statusBottom, editor=$editor, keyboard=$keyboardTop")
     }
 
-    private fun capture(fileName: String) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.waitForIdleSync()
+    private fun capture(fileName: String) = captureDiscussionScreenshot(fileName) {
         // The bundled Inter font is loaded asynchronously.
         SystemClock.sleep(500)
-        instrumentation.waitForIdleSync()
-        val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-        try {
-            File(instrumentation.targetContext.filesDir, fileName).outputStream().use { output ->
-                assertTrue(screenshot.compress(Bitmap.CompressFormat.PNG, 100, output))
-            }
-        } finally {
-            screenshot.recycle()
-        }
+        it.waitForIdleSync()
     }
 }
 

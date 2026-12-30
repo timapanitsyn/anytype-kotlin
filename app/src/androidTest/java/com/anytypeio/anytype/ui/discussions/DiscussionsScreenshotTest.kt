@@ -1,20 +1,13 @@
 package com.anytypeio.anytype.ui.discussions
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.graphics.Rect
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.InputDevice
 import android.view.LayoutInflater
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -33,7 +26,6 @@ import androidx.fragment.app.testing.launchFragmentInContainer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.anytypeio.anytype.R
 import com.anytypeio.anytype.core_models.Command
 import com.anytypeio.anytype.core_models.DVFilter
@@ -56,7 +48,6 @@ import com.anytypeio.anytype.domain.multiplayer.UserPermissionProvider
 import com.anytypeio.anytype.feature_discussions.presentation.DiscussionHeader
 import com.anytypeio.anytype.feature_discussions.ui.DiscussionScreen
 import com.anytypeio.anytype.ui.settings.typography
-import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.emptyFlow
@@ -141,15 +132,10 @@ class DiscussionsScreenshotTest {
     private fun withFixture(
         startOnHome: Boolean = false,
         block: (FragmentScenario<DiscussionsScreenshotFragment>) -> Unit
-    ) {
+    ) = withScreenshotAccessibility {
         val originalLocale = Locale.getDefault()
         val originalFormatLocale = Locale.getDefault(Locale.Category.FORMAT)
         val originalDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY)
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val serviceInfo = automation.serviceInfo
-        val originalFlags = serviceInfo.flags
-        serviceInfo.flags = originalFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        automation.serviceInfo = serviceInfo
         Locale.setDefault(russianLocale)
         try {
             val scenario = launchFragmentInContainer<DiscussionsScreenshotFragment>(
@@ -165,86 +151,19 @@ class DiscussionsScreenshotTest {
             Locale.setDefault(originalLocale)
             Locale.setDefault(Locale.Category.FORMAT, originalFormatLocale)
             Locale.setDefault(Locale.Category.DISPLAY, originalDisplayLocale)
-            serviceInfo.flags = originalFlags
-            automation.serviceInfo = serviceInfo
         }
     }
 
-    private fun capture(name: String) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.waitForIdleSync()
-        instrumentation.uiAutomation.waitForIdle(150, 3_000)
-        val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-        try {
-            File(instrumentation.targetContext.filesDir, name).outputStream().use { output ->
-                assertTrue(screenshot.compress(Bitmap.CompressFormat.PNG, 100, output))
-            }
-        } finally {
-            screenshot.recycle()
-        }
+    private fun capture(name: String) = captureDiscussionScreenshot(name) {
+        it.uiAutomation.waitForIdle(150, 3_000)
     }
 
-    private fun clickText(text: String) {
-        val match = awaitText(text)
-        var node: AccessibilityNodeInfo? = match
-        while (node != null && !node.isClickable) node = node.parent
-        if (node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
+    private fun clickText(text: String) = clickScreenshotNode(awaitText(text), text)
 
-        val bounds = Rect().also(match::getBoundsInScreen)
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val downTime = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(
-                downTime, SystemClock.uptimeMillis(), action,
-                bounds.exactCenterX(), bounds.exactCenterY(), 0
-            )
-            try {
-                event.source = InputDevice.SOURCE_TOUCHSCREEN
-                assertTrue("Cannot tap \"$text\"", automation.injectInputEvent(event, true))
-            } finally {
-                event.recycle()
-            }
-        }
-    }
-
-    private fun awaitText(text: String): AccessibilityNodeInfo {
-        val deadline = SystemClock.uptimeMillis() + 8_000
-        var nodes: List<AccessibilityNodeInfo>
-        do {
-            nodes = accessibilityNodes()
-            val match = nodes.asSequence()
-                .filter { it.isVisibleToUser }
-                .filter {
-                    it.text?.contains(text) == true ||
-                        it.contentDescription?.contains(text) == true ||
-                        it.hintText?.contains(text) == true
-                }
-                .map { it to Rect().also(it::getBoundsInScreen) }
-                .filterNot { (_, bounds) -> bounds.isEmpty }
-                .minByOrNull { (_, bounds) -> bounds.top }
-            if (match != null) return match.first
-            SystemClock.sleep(80)
-        } while (SystemClock.uptimeMillis() < deadline)
-        val visible = nodes.filter { it.isVisibleToUser }.mapNotNull { it.text ?: it.contentDescription }
-        error("No visible node containing \"$text\". Visible labels: $visible")
-    }
-
-    private fun accessibilityNodes(): List<AccessibilityNodeInfo> = buildList {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        // The system can retain Compose nodes from the previous tab or screen.
-        val cacheCleared = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-            automation.clearCache()
-
-        fun collect(node: AccessibilityNodeInfo?) {
-            if (node == null || (!cacheCleared && !node.refresh())) return
-            add(node)
-            repeat(node.childCount) { collect(node.getChild(it)) }
-        }
-
-        val appWindows = automation.windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-        // Walk virtual descendants directly. Platform text search can skip Compose nodes.
-        appWindows.forEach { collect(it.root) }
-        if (isEmpty()) collect(automation.rootInActiveWindow)
+    private fun awaitText(text: String) = awaitScreenshotNode(text, 8_000, topmost = true) {
+        it.text?.contains(text) == true ||
+            it.contentDescription?.contains(text) == true ||
+            it.hintText?.contains(text) == true
     }
 }
 
