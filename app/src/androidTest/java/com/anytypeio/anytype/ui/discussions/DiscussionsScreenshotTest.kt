@@ -15,7 +15,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.material.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -230,7 +232,8 @@ class DiscussionsScreenshotFragment : Fragment() {
         val localizedContext = requireContext().createConfigurationContext(configuration)
         // Launching the host activity can reset Java's formatting locale from the device configuration.
         Locale.setDefault(Locale.Category.FORMAT, russianLocale)
-        val window = requireActivity().window
+        val activity = requireActivity()
+        val window = activity.window
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val surface = ContextCompat.getColor(localizedContext, CoreR.color.background_primary)
         val useDarkSystemIcons = ColorUtils.calculateLuminance(surface) > 0.5
@@ -247,29 +250,31 @@ class DiscussionsScreenshotFragment : Fragment() {
         val viewModel = ViewModelProvider(this, factory)[SpaceDiscussionsViewModel::class.java]
         return ComposeView(localizedContext).apply {
             setContent {
-                MaterialTheme(typography = typography) {
-                    if (openTask) {
-                        DiscussionScreen(
-                            header = DiscussionHeader(
-                                title = DiscussionsFixture.taskTitle,
-                                commentCount = DiscussionsFixture.taskMessages.size
-                            ),
-                            comments = DiscussionsFixture.taskComments,
-                            startAtMessage = startAtMessage,
-                            onBackClicked = { openTask = false }
-                        )
-                    } else {
-                        SpaceDiscussionsScreen(
-                            vm = viewModel,
-                            onBack = { requireActivity().finish() },
-                            onSource = {},
-                            onMessage = { entry ->
-                                if (entry.source.chat == DiscussionsFixture.taskChat) {
-                                    startAtMessage = entry.message.id
-                                    openTask = true
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides activity) {
+                    MaterialTheme(typography = typography) {
+                        if (openTask) {
+                            DiscussionScreen(
+                                header = DiscussionHeader(
+                                    title = DiscussionsFixture.taskTitle,
+                                    commentCount = DiscussionsFixture.taskMessages.size
+                                ),
+                                comments = DiscussionsFixture.taskComments,
+                                startAtMessage = startAtMessage,
+                                onBackClicked = { openTask = false }
+                            )
+                        } else {
+                            SpaceDiscussionsScreen(
+                                vm = viewModel,
+                                onBack = { activity.finish() },
+                                onSource = {},
+                                onMessage = { entry ->
+                                    if (entry.source.chat == DiscussionsFixture.taskChat) {
+                                        startAtMessage = entry.message.id
+                                        openTask = true
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }
