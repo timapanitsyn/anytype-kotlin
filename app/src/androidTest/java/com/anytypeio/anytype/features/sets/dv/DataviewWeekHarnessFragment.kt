@@ -30,6 +30,9 @@ class DataviewWeekHarnessFragment : Fragment() {
     lateinit var board: BoardViewWidget
     val navigation = mutableListOf<Int>()
     private var firstDay = TODAY
+    private var revision = 0
+    private lateinit var model: Viewer.Board
+    private val denseWeek get() = arguments?.getBoolean(ARG_DENSE_WEEK) == true
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val configuration = Configuration(resources.configuration).apply { setLocale(russian) }
@@ -41,10 +44,10 @@ class DataviewWeekHarnessFragment : Fragment() {
             onWeekNavigate = { direction ->
                 navigation.add(direction)
                 firstDay = if (direction == 0) TODAY else firstDay.plusWeeks(direction.toLong())
-                setBoard(week())
+                publish()
             }
-            setBoard(week())
         }
+        publish()
         val window = requireActivity().window
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val surface = ContextCompat.getColor(context, CoreR.color.background_primary)
@@ -67,7 +70,7 @@ class DataviewWeekHarnessFragment : Fragment() {
     private fun week(): Viewer.Board {
         val columns = List(7) { index ->
             val date = firstDay.plusDays(index.toLong())
-            val cards = when (date) {
+            val cards = if (denseWeek) denseCards(date.toString()) else when (date) {
                 TODAY.minusWeeks(1) -> listOf(task("survey", PREVIOUS_TASK, "📐", ready))
                 TODAY -> listOf(
                     task("layouts", CURRENT_TASK, "📐", inProgress),
@@ -83,16 +86,48 @@ class DataviewWeekHarnessFragment : Fragment() {
             val label = date.format(dayLabel).replaceFirstChar { it.titlecase(russian) }
             Viewer.Board.Column(date.toString(), label, cards = cards, count = cards.size)
         }
-        val undated = task("reception", "Обновить визуализацию ресепшена", "🎨", inProgress)
+        val undated = if (denseWeek) denseCards(UNDATED_ID) else
+            listOf(task("reception", "Обновить визуализацию ресепшена", "🎨", inProgress))
+        val undatedColumn = Viewer.Board.Column(UNDATED_ID, "Без даты", cards = undated, count = undated.size)
         return Viewer.Board(
             id = "runtime-week",
             title = "Задачи по проектам",
-            columns = columns + Viewer.Board.Column("calendar-undated", "Без даты", cards = listOf(undated), count = 1),
+            columns = if (denseWeek) listOf(undatedColumn) + columns else columns + undatedColumn,
             groupingKey = "deadline",
             usesLocalColumnGroups = true,
             canMove = false,
             calendar = Viewer.Board.Week(firstDay = firstDay, today = TODAY)
         )
+    }
+
+    private fun denseCards(columnId: String): List<Viewer.Board.Card> = List(24 + revision * 3) { index ->
+        val title = if (index == 0) "Поставка $revision · $columnId" else "Проверить задачу ${index + 1}"
+        task("$columnId-$index", title, "📋", if (index % 2 == 0) inProgress else review)
+    }
+
+    private fun publish() {
+        model = week()
+        board.setBoard(model)
+    }
+
+    fun publishNextBatch() {
+        revision++
+        publish()
+    }
+
+    fun dayLabelsNear(viewport: WeekViewport): Set<String> =
+        model.columns.drop(viewport.index).take(2).mapTo(mutableSetOf()) { it.label }
+
+    fun rowViewport(): WeekViewport? {
+        val saved = board.saveScrollState()
+        return saved.getStringArrayList("viewers").orEmpty().asReversed().firstNotNullOfOrNull { key ->
+            val row = saved.getBundle(key)?.getBundle("row") ?: return@firstNotNullOfOrNull null
+            val index = row.getInt("index")
+            val id = model.columns.getOrNull(index)?.id ?: return@firstNotNullOfOrNull null
+            val weekdayKey = if (id == UNDATED_ID) id else "calendar-weekday:${LocalDate.parse(id).dayOfWeek}"
+            // Older APKs persist date IDs; newer ones keep a stable weekday key across weeks.
+            if (row.getString("id") in listOf(id, weekdayKey)) WeekViewport(id, index, row.getInt("offset")) else null
+        }
     }
 
     private fun task(id: String, title: String, emoji: String, status: StatusView) = Viewer.Board.Card(
@@ -110,8 +145,13 @@ class DataviewWeekHarnessFragment : Fragment() {
         private val inProgress = StatusView("in-progress", "В работе", "blue")
         private val review = StatusView("review", "На проверке", "orange")
         private val ready = StatusView("ready", "Готово", "green")
+        const val ARG_DENSE_WEEK = "dense-week"
+        const val UNDATED_ID = "calendar-undated"
+        const val TODAY_ID = "2027-01-11"
         const val PREVIOUS_TASK = "Уточнить обмеры раздевалок"
         const val CURRENT_TASK = "Согласовать план тренировочного зала"
         const val NEXT_TASK = "Выпустить план потолков"
     }
 }
+
+data class WeekViewport(val columnId: String, val index: Int, val offsetPx: Int)
