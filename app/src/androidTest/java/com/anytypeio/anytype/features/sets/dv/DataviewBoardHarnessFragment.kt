@@ -1,6 +1,8 @@
 package com.anytypeio.anytype.features.sets.dv
 
 import android.os.Bundle
+import android.graphics.Typeface
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -11,6 +13,8 @@ import androidx.fragment.app.Fragment
 import com.anytypeio.anytype.core_models.ui.ObjectIcon
 import com.anytypeio.anytype.core_ui.widgets.dv.board.BoardViewWidget
 import com.anytypeio.anytype.core_ui.widgets.dv.scroll.DataviewScrollHost
+import com.anytypeio.anytype.presentation.relations.model.DefaultObjectRelationValueView
+import com.anytypeio.anytype.presentation.sets.model.StatusView
 import com.anytypeio.anytype.presentation.sets.model.Viewer
 
 /** Production BoardViewWidget with deterministic models and no backend dependencies. */
@@ -96,6 +100,98 @@ class DataviewBoardHarnessFragment : Fragment() {
             )
         )
         host.coordinator.setExpanded(false)
+        board.setBoard(model)
+    }
+
+    fun showProjectBoardForScreenshots() {
+        val fitness = "fitness-club"
+        val office = "office-lenina"
+        fun task(id: String, title: String, icon: String, status: StatusView, deadline: String) =
+            Viewer.Board.Card(
+                objectId = id,
+                name = title,
+                icon = ObjectIcon.Basic.Emoji(icon),
+                relations = listOf(
+                    DefaultObjectRelationValueView.Status(id, "status", listOf(status)),
+                    DefaultObjectRelationValueView.Text(id, "deadline", "Срок · $deadline")
+                ),
+                hideIcon = false
+            )
+
+        val inProgress = StatusView("in-progress", "В работе", "blue")
+        val review = StatusView("review", "На проверке", "orange")
+        val ready = StatusView("ready", "Готово", "green")
+        val lanes = listOf(
+            Viewer.Board.Lane(
+                id = "anna",
+                label = "Анна Соколова",
+                icon = ObjectIcon.Basic.Emoji("👩🏻‍💻"),
+                cells = mapOf(
+                    fitness to listOf(
+                        task("measurements", "Уточнить обмеры раздевалок", "📐", inProgress, "14 янв"),
+                        task("finishes", "Подобрать отделку душевых", "🎨", review, "19 янв")
+                    ),
+                    office to listOf(
+                        task("meeting", "Разработать план переговорных", "📐", inProgress, "18 янв"),
+                        task("furniture", "Собрать ведомость мебели", "📋", ready, "21 янв")
+                    )
+                )
+            ),
+            Viewer.Board.Lane(
+                id = "ilya",
+                label = "Илья Волков",
+                icon = ObjectIcon.Basic.Emoji("👨🏻‍💻"),
+                cells = mapOf(
+                    fitness to listOf(
+                        task("lighting", "Разметить свет в тренажёрном зале", "💡", review, "16 янв"),
+                        task("air", "Проверить трассы вентиляции", "🛠️", inProgress, "20 янв")
+                    ),
+                    office to listOf(
+                        task("electrical", "Согласовать схему электрики", "💡", review, "17 янв"),
+                        task("ceiling", "Выпустить план потолков", "📄", inProgress, "22 янв")
+                    )
+                )
+            ),
+            Viewer.Board.Lane(
+                id = "maria",
+                label = "Мария Орлова",
+                icon = ObjectIcon.Basic.Emoji("👩🏼‍💻"),
+                cells = mapOf(
+                    fitness to listOf(task("signs", "Подготовить макеты навигации", "🧭", ready, "23 янв")),
+                    office to listOf(task("reception", "Обновить визуализацию ресепшена", "🎨", inProgress, "24 янв"))
+                )
+            )
+        )
+
+        fun project(id: String, name: String, icon: String): Viewer.Board.Column {
+            val cards = lanes.flatMap { it.cells[id].orEmpty() }
+            return Viewer.Board.Column(id, name, cards = cards, count = cards.size, icon = ObjectIcon.Basic.Emoji(icon))
+        }
+
+        model = Viewer.Board(
+            id = "screenshot-project-board",
+            title = "Задачи по проектам",
+            groupingKey = "project",
+            laneGroupingKey = "assignee",
+            usesLocalColumnGroups = true,
+            columns = listOf(project(fitness, "Фитнес-клуб", "🏋️"), project(office, "Офис на Ленина", "🏢")),
+            lanes = lanes
+        )
+        header.apply {
+            text = "Задачи по проектам"
+            textSize = 24f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(16), 0, px(16), 0)
+            layoutParams = layoutParams.apply { height = px(56) }
+        }
+        (host.getChildAt(1) as TextView).apply {
+            text = "Доска"
+            textSize = 14f
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(16), 0, px(16), 0)
+            layoutParams = layoutParams.apply { height = px(36) }
+        }
         board.setBoard(model)
     }
 

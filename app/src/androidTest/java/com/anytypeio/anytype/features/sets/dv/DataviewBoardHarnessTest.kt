@@ -1,5 +1,6 @@
 package com.anytypeio.anytype.features.sets.dv
 
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
@@ -21,6 +22,7 @@ import androidx.test.espresso.matcher.ViewMatchers.withTagValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.anytypeio.anytype.R
+import java.io.File
 import org.hamcrest.Matcher
 import org.hamcrest.Matchers.`is`
 import org.junit.Assert.*
@@ -30,6 +32,61 @@ import org.junit.runner.RunWith
 /** Tests the integrated production Board, retaining native pointer and animation handling. */
 @RunWith(AndroidJUnit4::class)
 class DataviewBoardHarnessTest {
+    @Test fun captureProjectBoardSwimlanes() = withBoard(1) { scenario ->
+        lateinit var fixture: DataviewBoardHarnessFragment
+        scenario.onFragment {
+            fixture = it
+            it.showProjectBoardForScreenshots()
+        }
+
+        textBounds("Фитнес-клуб")
+        val firstLane = textBounds("Анна Соколова")
+        textBounds("Уточнить обмеры раздевалок")
+        val nextLane = textBounds("Илья Волков")
+        captureBoardScreen("dataview-board-expanded.png")
+
+        tapText(fixture, "Анна Соколова")
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (visibleTextBounds("Уточнить обмеры раздевалок") == null &&
+                visibleTextBounds("Илья Волков")?.let { it.top < nextLane.top } == true
+            ) break
+            SystemClock.sleep(50)
+        }
+        assertNull(visibleTextBounds("Уточнить обмеры раздевалок"))
+        assertTrue(textBounds("Илья Волков").top < nextLane.top)
+        captureBoardScreen("dataview-board-collapsed.png")
+
+        val headerY = textBounds("Фитнес-клуб").centerY().toFloat()
+        val board = checkDataviewMain { Rect().also { assertTrue(fixture.board.getGlobalVisibleRect(it)) } }
+        perform("pan the project board horizontally", fixture) { ui, view ->
+            GeneralSwipeAction(
+                Swipe.SLOW,
+                { floatArrayOf(board.left + board.width() * .9f, headerY) },
+                { floatArrayOf(board.left + board.width() * .1f, headerY) },
+                Press.FINGER
+            ).perform(ui, view)
+            ui.loopMainThreadForAtLeast(750)
+        }
+        textBounds("Офис на Ленина")
+        textBounds("Согласовать схему электрики")
+        assertEquals(firstLane.left, textBounds("Анна Соколова").left)
+        captureBoardScreen("dataview-board-after-swipe.png")
+    }
+
+    private fun captureBoardScreen(name: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            File(instrumentation.targetContext.filesDir, name).outputStream().use { output ->
+                assertTrue(screenshot.compress(Bitmap.CompressFormat.PNG, 100, output))
+            }
+        } finally {
+            screenshot.recycle()
+        }
+    }
+
     @Test fun objectColumnsRemainAlignedWithCollapsibleSwimlanes() = withBoard(1) { scenario ->
         lateinit var fixture: DataviewBoardHarnessFragment
         scenario.onFragment {
