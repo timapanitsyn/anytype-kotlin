@@ -45,6 +45,7 @@ import org.mockito.kotlin.verifyBlocking
 import org.mockito.kotlin.verifyNoInteractions
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -67,6 +68,7 @@ class ObjectSetBoardSubscriptionTest : ObjectSetViewModelTestSetup() {
     private fun stubBoardCollection() {
         stringResourceProvider.stub {
             on { getKanbanEmptyColumnTitle() } doReturn "No value"
+            on { getUntitledObjectTitle() } doReturn "Untitled"
         }
         val boardViewer = DVViewer(
             id = boardViewerId,
@@ -177,7 +179,8 @@ class ObjectSetBoardSubscriptionTest : ObjectSetViewModelTestSetup() {
                     it.filter.condition == DVFilterCondition.IN && it.filter.value == listOf(it.columnId)
                 }
         })
-        val board = (vm.currentViewer.value as DataViewViewState.Collection.Default).viewer as Viewer.Board
+        val state = assertIs<DataViewViewState.Collection.Default>(vm.currentViewer.value)
+        val board = assertIs<Viewer.Board>(state.viewer)
         assertTrue(board.canAddColumns)
         assertTrue(board.lanes.isEmpty())
         val ordered = listOf("tag2", "tag1", BOARD_EMPTY_GROUP_ID)
