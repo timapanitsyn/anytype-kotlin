@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
@@ -339,7 +340,10 @@ class DiscussionsScreenshotFragment : Fragment() {
         val viewModel = ViewModelProvider(this, factory)[SpaceDiscussionsViewModel::class.java]
         return ComposeView(localizedContext).apply {
             setContent {
-                CompositionLocalProvider(LocalActivityResultRegistryOwner provides activity) {
+                CompositionLocalProvider(
+                    LocalActivityResultRegistryOwner provides activity,
+                    LocalOnBackPressedDispatcherOwner provides activity
+                ) {
                     MaterialTheme(typography = typography) {
                         if (showHome) {
                             DiscussionsSpaceHomePreview(

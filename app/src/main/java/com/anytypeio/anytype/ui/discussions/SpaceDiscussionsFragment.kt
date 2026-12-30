@@ -4,7 +4,9 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
@@ -58,13 +60,15 @@ class SpaceDiscussionsFragment : Fragment() {
         vm.refresh()
     }
 
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View = content {
-        MaterialTheme(typography = typography) {
-            SpaceDiscussionsScreen(vm, onBack = { findNavController().popBackStack() }, onSource = { entry ->
-                openSource(entry)
-            }, onMessage = { entry ->
-                openMessage(entry)
-            })
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        val activity = requireActivity()
+        return content {
+            CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides activity) {
+                MaterialTheme(typography = typography) {
+                    SpaceDiscussionsScreen(vm, onBack = { findNavController().popBackStack() }, onSource = ::openSource,
+                        onMessage = ::openMessage)
+                }
+            }
         }
     }
 
