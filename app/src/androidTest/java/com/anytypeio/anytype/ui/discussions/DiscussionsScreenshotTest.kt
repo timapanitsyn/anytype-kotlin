@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
@@ -68,7 +69,7 @@ import com.anytypeio.anytype.core_ui.R as CoreR
 @RunWith(AndroidJUnit4::class)
 class DiscussionsScreenshotTest {
     @Test
-    fun captureSpaceFeedAndTaskComments() = withFixture {
+    fun captureSpaceFeed() = withFixture {
         awaitText("Входящие (4)")
         awaitText("Непрочитанные")
         awaitText(DiscussionsFixture.taskTitle)
@@ -78,7 +79,10 @@ class DiscussionsScreenshotTest {
         awaitText("8 сообщ.")
         awaitText(DiscussionsFixture.taskTitle)
         capture("discussions-02-all.png")
+    }
 
+    @Test
+    fun captureTaskComments() = withFixture {
         clickText(DiscussionsFixture.taskUpdate)
         awaitText(DiscussionsFixture.taskTitle)
         awaitText("Завтра утром буду на объекте.")
@@ -199,13 +203,17 @@ class DiscussionsScreenshotTest {
     }
 
     private fun accessibilityNodes(): List<AccessibilityNodeInfo> = buildList {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        // The system can retain Compose nodes from the previous tab or screen.
+        val cacheCleared = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            automation.clearCache()
+
         fun collect(node: AccessibilityNodeInfo?) {
-            if (node == null) return
+            if (node == null || (!cacheCleared && !node.refresh())) return
             add(node)
             repeat(node.childCount) { collect(node.getChild(it)) }
         }
 
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val appWindows = automation.windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
         // Walk virtual descendants directly. Platform text search can skip Compose nodes.
         appWindows.forEach { collect(it.root) }
