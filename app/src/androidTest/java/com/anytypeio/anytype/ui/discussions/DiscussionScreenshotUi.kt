@@ -48,12 +48,14 @@ internal fun clickScreenshotNode(match: AccessibilityNodeInfo, label: String) {
     if (node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
 
     val bounds = Rect().also(match::getBoundsInScreen)
+    tapScreenshotPoint(bounds.exactCenterX(), bounds.exactCenterY(), label)
+}
+
+internal fun tapScreenshotPoint(x: Float, y: Float, label: String) {
     val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
     val downTime = SystemClock.uptimeMillis()
     for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-        val event = MotionEvent.obtain(
-            downTime, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0
-        )
+        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
         try {
             event.source = InputDevice.SOURCE_TOUCHSCREEN
             assertTrue("Cannot tap \"$label\"", automation.injectInputEvent(event, true))

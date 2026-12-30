@@ -14,15 +14,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -50,6 +54,8 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
@@ -66,7 +72,7 @@ import com.anytypeio.anytype.R
 import com.anytypeio.anytype.core_ui.views.BodyCalloutRegular
 import com.anytypeio.anytype.core_ui.views.Caption1Medium
 import com.anytypeio.anytype.core_ui.views.Caption1Regular
-import com.anytypeio.anytype.core_ui.views.HeadlineSubheading
+import com.anytypeio.anytype.core_ui.views.Title1
 import com.anytypeio.anytype.core_ui.views.Title2
 import com.anytypeio.anytype.core_ui.widgets.ListWidgetObjectIcon
 import java.text.DateFormat
@@ -83,10 +89,11 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
     val filtered = remember(state.entries, state.tab, state.unreadOnly, state.query, state.replyKey) { state.filtered }
     val groups = remember(filtered) { filtered.groupBy { it.source.chat }.values.toList() }
     Column(Modifier.fillMaxSize().background(colorResource(CoreR.color.background_primary)).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Tool(CoreR.drawable.ic_back, stringResource(R.string.discussions_feed_back), onBack)
-            Text(stringResource(R.string.discussions_feed_title), style = HeadlineSubheading,
-                color = colorResource(CoreR.color.text_primary), modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.discussions_feed_title), style = Title1,
+                color = colorResource(CoreR.color.text_primary), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
             Tool(R.drawable.ic_discussions_search, stringResource(R.string.discussions_feed_search), vm::toggleSearch, state.searching)
             if (state.tab == DiscussionsTab.INBOX) {
                 Box {
@@ -102,34 +109,18 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
                         }
                     }
                 }
-                IconButton(onClick = vm::markAll, enabled = !state.loading && !state.failed && state.unreadCount > 0) {
+                IconButton(onClick = vm::markAll, modifier = Modifier.size(48.dp),
+                    enabled = !state.loading && !state.failed && state.unreadCount > 0) {
                     Icon(painterResource(R.drawable.ic_discussions_double_check), stringResource(R.string.discussions_feed_mark_all),
                         Modifier.size(24.dp), tint = colorResource(if (state.loading || state.failed || state.unreadCount == 0) CoreR.color.glyph_inactive else CoreR.color.text_primary))
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().height(40.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            DiscussionsTab.entries.forEach { tab ->
-                val name = stringResource(when (tab) {
-                    DiscussionsTab.INBOX -> R.string.discussions_feed_inbox
-                    DiscussionsTab.SENT -> R.string.discussions_feed_sent
-                    DiscussionsTab.ALL -> R.string.discussions_feed_all
-                })
-                val inboxHint = if (tab == DiscussionsTab.INBOX) {
-                    val hint = stringResource(R.string.discussions_feed_inbox_hint)
-                    Modifier.semantics { stateDescription = hint }
-                } else Modifier
-                Text(if (tab == DiscussionsTab.INBOX && state.unreadCount > 0) "$name (${state.unreadCount})" else name,
-                    style = Title2, maxLines = 1,
-                    color = colorResource(if (tab == state.tab) CoreR.color.glyph_button else CoreR.color.glyph_active),
-                    modifier = Modifier.clickable { vm.tab(tab) }.then(inboxHint).padding(vertical = 10.dp))
-            }
-        }
+        DiscussionsTabs(state.tab, state.unreadCount, vm::tab)
         if (state.searching) {
             val focus = remember { FocusRequester() }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).height(40.dp)
-                .background(colorResource(CoreR.color.background_secondary), CircleShape).padding(horizontal = 12.dp),
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).heightIn(min = 48.dp)
+                .background(colorResource(CoreR.color.background_secondary), CircleShape).padding(start = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_discussions_search), null, Modifier.size(18.dp), colorResource(CoreR.color.glyph_active))
                 Spacer(Modifier.width(8.dp))
@@ -140,21 +131,28 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
                             style = BodyCalloutRegular, color = colorResource(CoreR.color.text_secondary))
                         field()
                     })
-                Icon(painterResource(R.drawable.ic_discussions_close), stringResource(R.string.discussions_feed_close),
-                    Modifier.size(20.dp).clickable { vm.query("") }, colorResource(CoreR.color.glyph_active))
+                IconButton(onClick = { vm.query("") }, modifier = Modifier.size(48.dp)) {
+                    Icon(painterResource(R.drawable.ic_discussions_close), stringResource(R.string.discussions_feed_close),
+                        Modifier.size(20.dp), colorResource(CoreR.color.glyph_active))
+                }
             }
             LaunchedEffect(Unit) { focus.requestFocus() }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (state.tab == DiscussionsTab.INBOX) {
-                Row(Modifier.clickable { filterMenu = true }.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(if (state.unreadOnly) R.string.discussions_feed_unread else R.string.discussions_feed_all_incoming),
-                        style = Caption1Medium, color = colorResource(CoreR.color.text_primary))
-                    Icon(painterResource(R.drawable.ic_discussions_down), null, Modifier.size(16.dp), colorResource(CoreR.color.text_secondary))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                if (state.tab == DiscussionsTab.INBOX) {
+                    Row(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(role = Role.Button) { filterMenu = true }.padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(if (state.unreadOnly) R.string.discussions_feed_unread else R.string.discussions_feed_all_incoming),
+                            style = Title2, color = colorResource(CoreR.color.text_primary), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Icon(painterResource(R.drawable.ic_discussions_down), null, Modifier.size(16.dp), colorResource(CoreR.color.text_secondary))
+                    }
                 }
-            } else Spacer(Modifier.weight(1f))
+            }
             Text(stringResource(R.string.discussions_feed_count, filtered.size), style = Caption1Regular,
-                color = colorResource(CoreR.color.text_secondary))
+                color = colorResource(CoreR.color.text_secondary), modifier = Modifier.padding(vertical = 10.dp))
         }
         if (groups.isEmpty() && !state.loading && !state.failed) {
             val empty = when {
@@ -173,16 +171,7 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
                     val expanded = chat in state.expanded || state.query.isNotBlank()
                     item(key = "source:$chat") {
                         Column {
-                            Row(Modifier.fillMaxWidth().height(44.dp).clickable { onSource(entry) }.padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                ListWidgetObjectIcon(icon = entry.source.icon, modifier = Modifier.size(20.dp), iconSize = 20.dp)
-                                Spacer(Modifier.width(8.dp))
-                                Text(HighlightedText(entry.source.owner.name.orEmpty().ifEmpty { stringResource(R.string.discussions_feed_untitled) }, state.query),
-                                    style = Title2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                                    color = colorResource(CoreR.color.text_primary))
-                                Icon(painterResource(R.drawable.ic_discussions_chevron), null, modifier = Modifier.size(18.dp),
-                                    tint = colorResource(CoreR.color.glyph_active))
-                            }
+                            DiscussionSourceHeader(entry, state.query) { onSource(entry) }
                             Divider(color = colorResource(CoreR.color.shape_tertiary))
                         }
                     }
@@ -237,6 +226,66 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
         }
         if (state.sendFailed) Text(stringResource(R.string.discussions_feed_send_error), style = Caption1Regular,
             color = colorResource(CoreR.color.text_secondary), modifier = Modifier.padding(12.dp))
+    }
+}
+
+@Composable
+private fun DiscussionsTabs(selectedTab: DiscussionsTab, unreadCount: Int, onTabSelected: (DiscussionsTab) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        DiscussionsTab.entries.forEach { tab ->
+            val name = stringResource(when (tab) {
+                DiscussionsTab.INBOX -> R.string.discussions_feed_inbox
+                DiscussionsTab.SENT -> R.string.discussions_feed_sent
+                DiscussionsTab.ALL -> R.string.discussions_feed_all
+            })
+            val isInbox = tab == DiscussionsTab.INBOX
+            val inboxHint = if (isInbox) {
+                val hint = stringResource(R.string.discussions_feed_inbox_hint)
+                Modifier.semantics { stateDescription = hint }
+            } else Modifier
+            val selected = tab == selectedTab
+            Box(
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onTabSelected(tab) })
+                    .then(inboxHint).padding(horizontal = 8.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isInbox && unreadCount > 0) "$name ($unreadCount)" else name,
+                    style = Title1,
+                    maxLines = 1,
+                    color = colorResource(if (selected) CoreR.color.text_primary else CoreR.color.text_secondary)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscussionSourceHeader(entry: DiscussionsEntry, query: String, onClick: () -> Unit) {
+    val title = entry.source.owner.name.orEmpty().ifEmpty { stringResource(R.string.discussions_feed_untitled) }
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
+            .semantics { heading() }.padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ListWidgetObjectIcon(icon = entry.source.icon, modifier = Modifier.size(22.dp), iconSize = 22.dp)
+        Text(
+            text = HighlightedText(title, query),
+            style = Title1,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            color = colorResource(CoreR.color.text_primary),
+            modifier = Modifier.weight(1f)
+        )
+        Icon(painterResource(R.drawable.ic_discussions_chevron), null, modifier = Modifier.size(18.dp),
+            tint = colorResource(CoreR.color.glyph_active))
     }
 }
 
@@ -353,7 +402,7 @@ private fun FilterChoice(label: String, selected: Boolean) {
 
 @Composable
 private fun Tool(icon: Int, label: String, onClick: () -> Unit, active: Boolean = false) {
-    IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
-        Icon(painterResource(icon), label, Modifier.size(22.dp), colorResource(if (active) CoreR.color.control_accent else CoreR.color.text_primary))
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        Icon(painterResource(icon), label, Modifier.size(22.dp), colorResource(if (active) CoreR.color.control_accent else CoreR.color.glyph_active))
     }
 }

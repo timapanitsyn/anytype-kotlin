@@ -9,12 +9,18 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
@@ -52,11 +58,13 @@ import com.anytypeio.anytype.feature_discussions.presentation.DiscussionHeader
 import com.anytypeio.anytype.feature_discussions.ui.DiscussionScreen
 import com.anytypeio.anytype.ui.settings.typography
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -87,6 +95,37 @@ class DiscussionsScreenshotTest {
         awaitText("2 сообщ.")
         awaitText("Передвинуть подвесы ближе к центру стойки.")
         capture("discussions-07-sent.png")
+    }
+
+    @Test
+    fun tapHeadersAtTheirEdgesInCompactLayout() = withFixture(compactHeaders = true) { scenario ->
+        var density = 1f
+        scenario.onFragment { density = it.resources.displayMetrics.density }
+        val minimumTarget = (48 * density).roundToInt()
+        val edgeInset = 2 * density
+        val inbox = "Входящие (4)"
+        val sent = "Отправленные"
+        val all = "Все"
+
+        touchBounds(inbox, minimumTarget)
+        touchBounds("Непрочитанные", minimumTarget)
+        touchBounds("Поиск", minimumTarget)
+        val sentBounds = touchBounds(sent, minimumTarget)
+        touchBounds(all, minimumTarget)
+        val sourceBounds = touchBounds(COMPACT_TASK_TITLE, minimumTarget)
+        assertTrue("The long object title should have room to wrap", sourceBounds.height() > minimumTarget)
+        capture("discussions-08-compact-headings.png")
+
+        tapScreenshotPoint(sentBounds.exactCenterX(), sentBounds.bottom - edgeInset, sent)
+        awaitText("2 сообщ.")
+        val allBounds = touchBounds(all, minimumTarget)
+        tapScreenshotPoint(allBounds.exactCenterX(), allBounds.bottom - edgeInset, all)
+        awaitText("8 сообщ.")
+        val inboxBounds = touchBounds(inbox, minimumTarget)
+        tapScreenshotPoint(inboxBounds.exactCenterX(), inboxBounds.bottom - edgeInset, inbox)
+        val currentSource = touchBounds(COMPACT_TASK_TITLE, minimumTarget)
+        tapScreenshotPoint(currentSource.right - edgeInset, currentSource.exactCenterY(), COMPACT_TASK_TITLE)
+        scenario.onFragment { assertEquals(DiscussionsFixture.taskChat, it.openedSource) }
     }
 
     @Test
@@ -137,6 +176,7 @@ class DiscussionsScreenshotTest {
 
     private fun withFixture(
         startOnHome: Boolean = false,
+        compactHeaders: Boolean = false,
         block: (FragmentScenario<DiscussionsScreenshotFragment>) -> Unit
     ) = withScreenshotAccessibility {
         val originalLocale = Locale.getDefault()
@@ -145,7 +185,10 @@ class DiscussionsScreenshotTest {
         Locale.setDefault(russianLocale)
         try {
             val scenario = launchFragmentInContainer<DiscussionsScreenshotFragment>(
-                fragmentArgs = Bundle().apply { putBoolean(START_ON_HOME, startOnHome) },
+                fragmentArgs = Bundle().apply {
+                    putBoolean(START_ON_HOME, startOnHome)
+                    putBoolean(COMPACT_HEADERS, compactHeaders)
+                },
                 themeResId = R.style.AppTheme
             )
             try {
@@ -166,6 +209,16 @@ class DiscussionsScreenshotTest {
 
     private fun clickText(text: String) = clickScreenshotNode(awaitText(text), text)
 
+    private fun touchBounds(label: String, minimumTarget: Int): Rect {
+        val node = generateSequence(awaitText(label)) { it.parent }.firstOrNull { it.isClickable }
+            ?: error("No clickable target for '$label'")
+        return Rect().also {
+            node.getBoundsInScreen(it)
+            assertTrue("'$label' target is ${it.width()} x ${it.height()} px, expected at least $minimumTarget px",
+                it.width() >= minimumTarget && it.height() >= minimumTarget)
+        }
+    }
+
     private fun awaitText(text: String) = awaitScreenshotNode(text, 8_000, topmost = true) {
         it.text?.contains(text) == true ||
             it.contentDescription?.contains(text) == true ||
@@ -174,6 +227,8 @@ class DiscussionsScreenshotTest {
 }
 
 class DiscussionsScreenshotFragment : Fragment() {
+    internal var openedSource: Id? = null
+        private set
     private var showHome by mutableStateOf(false)
     private var openTask by mutableStateOf(false)
     private var startAtMessage by mutableStateOf<String?>(null)
@@ -188,6 +243,14 @@ class DiscussionsScreenshotFragment : Fragment() {
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val startOnHome = arguments?.getBoolean(START_ON_HOME) == true
+        val compactHeaders = arguments?.getBoolean(COMPACT_HEADERS) == true
+        val taskTitle = if (compactHeaders) COMPACT_TASK_TITLE else DiscussionsFixture.taskTitle
+        if (compactHeaders) {
+            sourceObjects.value = DiscussionsFixture.objects.map { obj ->
+                if (obj[Relations.DISCUSSION_ID] == DiscussionsFixture.taskChat) obj + (Relations.NAME to taskTitle)
+                else obj
+            }
+        }
         showHome = startOnHome
         val configuration = Configuration(resources.configuration).apply { setLocale(russianLocale) }
         val localizedContext = requireContext().createConfigurationContext(configuration)
@@ -230,17 +293,21 @@ class DiscussionsScreenshotFragment : Fragment() {
                                 onBackClicked = { openTask = false }
                             )
                         } else {
-                            SpaceDiscussionsScreen(
-                                vm = viewModel,
-                                onBack = { if (startOnHome) showHome = true else activity.finish() },
-                                onSource = {},
-                                onMessage = { entry ->
-                                    if (entry.source.chat == DiscussionsFixture.taskChat) {
-                                        startAtMessage = entry.message.id
-                                        openTask = true
-                                    }
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                                Box(if (compactHeaders) Modifier.widthIn(max = 360.dp) else Modifier) {
+                                    SpaceDiscussionsScreen(
+                                        vm = viewModel,
+                                        onBack = { if (startOnHome) showHome = true else activity.finish() },
+                                        onSource = { entry -> openedSource = entry.source.chat },
+                                        onMessage = { entry ->
+                                            if (entry.source.chat == DiscussionsFixture.taskChat) {
+                                                startAtMessage = entry.message.id
+                                                openTask = true
+                                            }
+                                        }
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
                 }
@@ -251,6 +318,8 @@ class DiscussionsScreenshotFragment : Fragment() {
 
 private val russianLocale = Locale.forLanguageTag("ru-RU")
 private const val START_ON_HOME = "startOnHome"
+private const val COMPACT_HEADERS = "compactHeaders"
+private const val COMPACT_TASK_TITLE = "Уточнить обмеры раздевалок и проверить размеры ниш у входа"
 internal const val MEMBERSHIP_FIXTURE = "membershipFixture"
 internal const val ASSIGNED_COMMENT = "Прикрепила ведомость замеров"
 
