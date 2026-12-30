@@ -12,6 +12,7 @@ import com.anytypeio.anytype.domain.collections.RemoveObjectFromCollection
 import com.anytypeio.anytype.domain.cover.SetDocCoverImage
 import com.anytypeio.anytype.domain.dataview.SetDataViewProperties
 import com.anytypeio.anytype.domain.dataview.interactor.SetDataViewObjectOrder
+import com.anytypeio.anytype.domain.dataview.interactor.UpdateDataViewGroupOrder
 import com.anytypeio.anytype.domain.multiplayer.GetCurrentParticipantId
 import com.anytypeio.anytype.domain.search.BoardGroupSubscriptionContainer
 import com.anytypeio.anytype.domain.library.StorelessSubscriptionContainer
@@ -102,6 +103,7 @@ class ObjectSetViewModelFactory(
     private val deepLinkResolver: DeepLinkResolver,
     private val setDataViewProperties: SetDataViewProperties,
     private val setDataViewObjectOrder: SetDataViewObjectOrder,
+    private val updateDataViewGroupOrder: UpdateDataViewGroupOrder,
     private val boardGroupSubscriptionContainer: BoardGroupSubscriptionContainer,
     private val boardRecordsSubscriptionContainer: BoardRecordsSubscriptionContainer,
     private val storelessSubscriptionContainer: StorelessSubscriptionContainer,
@@ -161,6 +163,7 @@ class ObjectSetViewModelFactory(
             removeObjectFromCollection = removeObjectFromCollection,
             setDataViewProperties = setDataViewProperties,
             setDataViewObjectOrder = setDataViewObjectOrder,
+            updateDataViewGroupOrder = updateDataViewGroupOrder,
             boardGroupSubscriptionContainer = boardGroupSubscriptionContainer,
             boardRecordsSubscriptionContainer = boardRecordsSubscriptionContainer,
             storelessSubscriptionContainer = storelessSubscriptionContainer,

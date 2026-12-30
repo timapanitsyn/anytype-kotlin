@@ -27,6 +27,7 @@ import com.anytypeio.anytype.core_models.Key
 import com.anytypeio.anytype.core_models.LinkPreview
 import com.anytypeio.anytype.core_models.ManifestInfo
 import com.anytypeio.anytype.core_models.NodeUsageInfo
+import com.anytypeio.anytype.core_models.GroupOrder
 import com.anytypeio.anytype.core_models.ObjectOrder
 import com.anytypeio.anytype.core_models.ObjectType
 import com.anytypeio.anytype.core_models.ObjectTypeUniqueKeys
@@ -295,6 +296,19 @@ class Middleware @Inject constructor(
         )
         logRequestIfDebug(request)
         val (response, time) = measureTimedValue { service.blockDataViewViewSetPosition(request) }
+        logResponseIfDebug(response, time)
+        return response.event.toPayload()
+    }
+
+    @Throws(Exception::class)
+    fun blockDataViewGroupOrderUpdate(ctx: Id, dv: Id, groupOrder: GroupOrder): Payload {
+        val request = Rpc.BlockDataview.GroupOrder.Update.Request(
+            contextId = ctx,
+            blockId = dv,
+            groupOrder = groupOrder.toMiddlewareModel()
+        )
+        logRequestIfDebug(request)
+        val (response, time) = measureTimedValue { service.blockDataViewGroupOrderUpdate(request) }
         logResponseIfDebug(response, time)
         return response.event.toPayload()
     }

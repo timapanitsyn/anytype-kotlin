@@ -34,6 +34,7 @@ import com.anytypeio.anytype.domain.config.UserSettingsRepository
 import com.anytypeio.anytype.domain.cover.SetDocCoverImage
 import com.anytypeio.anytype.domain.dataview.SetDataViewProperties
 import com.anytypeio.anytype.domain.dataview.interactor.SetDataViewObjectOrder
+import com.anytypeio.anytype.domain.dataview.interactor.UpdateDataViewGroupOrder
 import com.anytypeio.anytype.domain.dataview.SetDataViewQuery
 import com.anytypeio.anytype.domain.dataview.interactor.CreateDataViewObject
 import com.anytypeio.anytype.domain.dataview.interactor.UpdateDataViewViewer
@@ -396,6 +397,7 @@ abstract class TestObjectSetSetup {
             removeObjectFromCollection = removeObjectFromCollection,
             setDataViewProperties = SetDataViewProperties(repo, dispatchers),
             setDataViewObjectOrder = SetDataViewObjectOrder(repo, dispatchers),
+            updateDataViewGroupOrder = UpdateDataViewGroupOrder(repo, dispatchers),
             boardGroupSubscriptionContainer = BoardGroupSubscriptionContainer(
                 repo, subscriptionEventChannel, dispatchers, mock()
             ),

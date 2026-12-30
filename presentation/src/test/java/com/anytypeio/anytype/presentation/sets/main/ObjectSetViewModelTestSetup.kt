@@ -41,6 +41,7 @@ import com.anytypeio.anytype.domain.config.UserSettingsRepository
 import com.anytypeio.anytype.domain.cover.SetDocCoverImage
 import com.anytypeio.anytype.domain.dataview.SetDataViewProperties
 import com.anytypeio.anytype.domain.dataview.interactor.SetDataViewObjectOrder
+import com.anytypeio.anytype.domain.dataview.interactor.UpdateDataViewGroupOrder
 import com.anytypeio.anytype.domain.library.StoreSearchParams
 import com.anytypeio.anytype.domain.library.StorelessSubscriptionContainer
 import com.anytypeio.anytype.domain.multiplayer.GetCurrentParticipantId
@@ -252,6 +253,9 @@ open class ObjectSetViewModelTestSetup {
     lateinit var setDataViewObjectOrder: SetDataViewObjectOrder
 
     @Mock
+    lateinit var updateDataViewGroupOrder: UpdateDataViewGroupOrder
+
+    @Mock
     lateinit var boardGroupSubscriptionContainer: BoardGroupSubscriptionContainer
 
     @Mock
@@ -414,6 +418,7 @@ open class ObjectSetViewModelTestSetup {
             removeObjectFromCollection = removeObjectFromCollection,
             setDataViewProperties = setDataViewProperties,
             setDataViewObjectOrder = setDataViewObjectOrder,
+            updateDataViewGroupOrder = updateDataViewGroupOrder,
             boardGroupSubscriptionContainer = boardGroupSubscriptionContainer,
             boardRecordsSubscriptionContainer = boardRecordsSubscriptionContainer,
             storelessSubscriptionContainer = storelessSubscriptionContainer,

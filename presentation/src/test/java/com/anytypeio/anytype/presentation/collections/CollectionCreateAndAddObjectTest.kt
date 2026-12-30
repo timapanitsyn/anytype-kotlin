@@ -107,6 +107,7 @@ class CollectionCreateAndAddObjectTest : ObjectSetViewModelTestSetup() {
             removeObjectFromCollection = removeObjectFromCollection,
             setDataViewProperties = setDataViewProperties,
             setDataViewObjectOrder = setDataViewObjectOrder,
+            updateDataViewGroupOrder = updateDataViewGroupOrder,
             boardGroupSubscriptionContainer = boardGroupSubscriptionContainer,
             boardRecordsSubscriptionContainer = boardRecordsSubscriptionContainer,
             storelessSubscriptionContainer = storelessSubscriptionContainer,

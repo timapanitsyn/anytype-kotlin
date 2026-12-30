@@ -16,6 +16,7 @@ import com.anytypeio.anytype.core_models.DVViewerType
 import com.anytypeio.anytype.core_models.DeviceNetworkType
 import com.anytypeio.anytype.core_models.Event
 import com.anytypeio.anytype.core_models.Id
+import com.anytypeio.anytype.core_models.GroupOrder
 import com.anytypeio.anytype.core_models.ObjectOrder
 import com.anytypeio.anytype.core_models.Key
 import com.anytypeio.anytype.core_models.LinkPreview
@@ -301,6 +302,16 @@ class BlockMiddleware(
         dv = dv,
         view = view,
         pos = pos
+    )
+
+    override suspend fun updateDataViewGroupOrder(
+        ctx: Id,
+        dv: Id,
+        groupOrder: GroupOrder
+    ): Payload = middleware.blockDataViewGroupOrderUpdate(
+        ctx = ctx,
+        dv = dv,
+        groupOrder = groupOrder
     )
 
     override suspend fun setDataViewObjectOrder(

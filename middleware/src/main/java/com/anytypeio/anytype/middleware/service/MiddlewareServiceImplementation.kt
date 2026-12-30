@@ -285,6 +285,20 @@ class MiddlewareServiceImplementation @Inject constructor(
         }
     }
 
+    override fun blockDataViewGroupOrderUpdate(
+        request: Rpc.BlockDataview.GroupOrder.Update.Request
+    ): Rpc.BlockDataview.GroupOrder.Update.Response {
+        val encoded = Service.blockDataviewGroupOrderUpdate(
+            Rpc.BlockDataview.GroupOrder.Update.Request.ADAPTER.encode(request)
+        )
+        val response = Rpc.BlockDataview.GroupOrder.Update.Response.ADAPTER.decode(encoded)
+        val error = response.error
+        if (error != null && error.code != Rpc.BlockDataview.GroupOrder.Update.Response.Error.Code.NULL) {
+            throw Exception(error.description)
+        }
+        return response
+    }
+
     override fun blockDataViewObjectOrderUpdate(request: Rpc.BlockDataview.ObjectOrder.Update.Request): Rpc.BlockDataview.ObjectOrder.Update.Response {
         val encoded = Service.blockDataviewObjectOrderUpdate(
             Rpc.BlockDataview.ObjectOrder.Update.Request.ADAPTER.encode(request)

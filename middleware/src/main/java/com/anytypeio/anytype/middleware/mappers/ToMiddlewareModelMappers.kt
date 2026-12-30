@@ -10,6 +10,7 @@ import com.anytypeio.anytype.core_models.BlockSplitMode
 import com.anytypeio.anytype.core_models.Command
 import com.anytypeio.anytype.core_models.DVSortEmptyType
 import com.anytypeio.anytype.core_models.DeviceKind
+import com.anytypeio.anytype.core_models.GroupOrder
 import com.anytypeio.anytype.core_models.ObjectOrder
 import com.anytypeio.anytype.core_models.DeviceNetworkType
 import com.anytypeio.anytype.core_models.InternalFlags
@@ -353,6 +354,18 @@ fun Block.Content.DataView.Viewer.toMiddlewareModel(): MDVView =
         groupRelationKey = groupRelationKey.orEmpty(),
         groupBackgroundColors = groupBackgroundColors,
     )
+
+fun GroupOrder.toMiddlewareModel(): MDVGroupOrder = MDVGroupOrder(
+    viewId = viewId,
+    viewGroups = viewGroups.map { group ->
+        MDVViewGroup(
+            groupId = group.groupId,
+            index = group.index,
+            hidden = group.isHidden,
+            backgroundColor = group.backgroundColor
+        )
+    }
+)
 
 fun ObjectOrder.toMiddlewareModel(): MDVObjectOrder = MDVObjectOrder(
     viewId = view,

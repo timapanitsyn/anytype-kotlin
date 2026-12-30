@@ -15,6 +15,7 @@ import com.anytypeio.anytype.core_models.DVViewerType
 import com.anytypeio.anytype.core_models.DeviceNetworkType
 import com.anytypeio.anytype.core_models.Event
 import com.anytypeio.anytype.core_models.Id
+import com.anytypeio.anytype.core_models.GroupOrder
 import com.anytypeio.anytype.core_models.ObjectOrder
 import com.anytypeio.anytype.core_models.Key
 import com.anytypeio.anytype.core_models.LinkPreview
@@ -347,6 +348,8 @@ interface BlockRepository {
         view: Id,
         pos: Int
     ): Payload
+
+    suspend fun updateDataViewGroupOrder(ctx: Id, dv: Id, groupOrder: GroupOrder): Payload
 
     suspend fun setDataViewObjectOrder(
         ctx: Id,

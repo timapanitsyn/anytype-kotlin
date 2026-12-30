@@ -30,6 +30,7 @@ import com.anytypeio.anytype.domain.dataview.interactor.CreateDataViewObject
 import com.anytypeio.anytype.domain.dataview.interactor.DeleteDataViewViewer
 import com.anytypeio.anytype.domain.dataview.interactor.DuplicateDataViewViewer
 import com.anytypeio.anytype.domain.dataview.interactor.SetDataViewObjectOrder
+import com.anytypeio.anytype.domain.dataview.interactor.UpdateDataViewGroupOrder
 import com.anytypeio.anytype.domain.dataview.interactor.SetDataViewViewerPosition
 import com.anytypeio.anytype.domain.dataview.interactor.UpdateDataViewViewer
 import com.anytypeio.anytype.domain.event.interactor.EventChannel
@@ -266,6 +267,7 @@ object ObjectSetModule {
         deepLinkResolver: DeepLinkResolver,
         setDataViewProperties: SetDataViewProperties,
         setDataViewObjectOrder: SetDataViewObjectOrder,
+        updateDataViewGroupOrder: UpdateDataViewGroupOrder,
         boardGroupSubscriptionContainer: BoardGroupSubscriptionContainer,
         boardRecordsSubscriptionContainer: BoardRecordsSubscriptionContainer,
         storelessSubscriptionContainer: StorelessSubscriptionContainer,
@@ -323,6 +325,7 @@ object ObjectSetModule {
         removeObjectFromCollection = removeObjectFromCollection,
         setDataViewProperties = setDataViewProperties,
         setDataViewObjectOrder = setDataViewObjectOrder,
+        updateDataViewGroupOrder = updateDataViewGroupOrder,
         boardGroupSubscriptionContainer = boardGroupSubscriptionContainer,
         boardRecordsSubscriptionContainer = boardRecordsSubscriptionContainer,
         storelessSubscriptionContainer = storelessSubscriptionContainer,
@@ -779,6 +782,14 @@ object ObjectSetModule {
         repo: BlockRepository,
         dispatchers: AppCoroutineDispatchers
     ): SetDataViewObjectOrder = SetDataViewObjectOrder(repo = repo, dispatchers = dispatchers)
+
+    @JvmStatic
+    @Provides
+    @PerScreen
+    fun provideUpdateDataViewGroupOrderUseCase(
+        repo: BlockRepository,
+        dispatchers: AppCoroutineDispatchers
+    ): UpdateDataViewGroupOrder = UpdateDataViewGroupOrder(repo = repo, dispatchers = dispatchers)
 
     @JvmStatic
     @Provides
