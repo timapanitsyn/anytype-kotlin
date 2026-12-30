@@ -26,12 +26,9 @@ class InlineDataviewHeading(context: Context, attrs: AttributeSet) : LinearLayou
         (title.layoutParams as LayoutParams).width = if (sideBySide) WRAP_CONTENT else MATCH_PARENT
         (caption.layoutParams as LayoutParams).apply {
             width = if (sideBySide) WRAP_CONTENT else MATCH_PARENT
-            setMarginsRelative(
-                if (sideBySide) horizontalGap else 0,
-                if (hasCaption && !sideBySide) verticalGap else 0,
-                0,
-                0
-            )
+            marginStart = if (sideBySide) horizontalGap else 0
+            marginEnd = 0
+            topMargin = if (hasCaption && !sideBySide) verticalGap else 0
             // This row changes during measurement, after the parent resolved relative margins.
             resolveLayoutDirection(this@InlineDataviewHeading.layoutDirection)
         }
