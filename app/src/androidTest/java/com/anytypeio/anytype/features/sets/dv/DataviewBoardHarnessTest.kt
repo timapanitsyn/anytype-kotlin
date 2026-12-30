@@ -540,8 +540,9 @@ class DataviewBoardHarnessTest {
 
     private fun visibleTextBounds(text: String): Rect? {
         // The platform text search can miss Compose's virtual accessibility descendants.
+        // A placed node can keep its cached bounds after the board pans without changing its text.
         val match = accessibilityNodes().firstOrNull {
-            it.isVisibleToUser && text in it.text?.toString().orEmpty().lines()
+            text in it.text?.toString().orEmpty().lines() && it.refresh() && it.isVisibleToUser
         }
         return match?.let { Rect().also(it::getBoundsInScreen) }
     }
