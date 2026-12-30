@@ -5,7 +5,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import com.anytypeio.anytype.presentation.sets.model.Viewer
+import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 @RunWith(RobolectricTestRunner::class)
@@ -79,6 +81,25 @@ class BoardScrollStoreTest {
         val recreated = BoardScrollStore().apply { restore(store.save()) }
         assertEquals(anchor, recreated.anchor(first.scrollKey(), "empty"))
         assertEquals("other", recreated.anchor(second.scrollKey(), "empty")?.id)
+    }
+
+    @Test
+    fun `week navigation retains horizontal and grouped scroll identities`() {
+        val monday = LocalDate.of(2027, 1, 11)
+        val current = Viewer.Board(
+            id = "calendar", title = "Tasks", groupingKey = "due", laneGroupingKey = "status",
+            calendar = Viewer.Board.Week(monday, monday)
+        )
+        val next = current.copy(calendar = Viewer.Board.Week(monday.plusWeeks(1), monday))
+        val before = listOf("calendar-undated", "2027-01-11", "2027-01-12").map(current::rowColumnKey)
+        val after = listOf("calendar-undated", "2027-01-18", "2027-01-19").map(next::rowColumnKey)
+        val saved = indexedBoardAnchor(before, 2, 17)
+
+        assertEquals(current.scrollKey(), next.scrollKey())
+        assertEquals(before, after)
+        assertEquals(2, resolveBoardAnchor(saved, after))
+        assertNotEquals(current.scrollKey(), next.copy(groupingKey = "created").scrollKey())
+        assertEquals("2027-01-11", current.copy(calendar = null).rowColumnKey("2027-01-11"))
     }
 
     @Test

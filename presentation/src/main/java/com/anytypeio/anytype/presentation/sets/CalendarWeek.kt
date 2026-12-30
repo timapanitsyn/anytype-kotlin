@@ -57,11 +57,13 @@ internal fun calendarColumnQueries(
             )
         )
     }
-    return if (showUndated) days + BoardRecordsSubscriptionContainer.Column(
-        subscription = "$subscriptionPrefix-$start-$CALENDAR_UNDATED",
+    if (!showUndated) return days
+    val undated = BoardRecordsSubscriptionContainer.Column(
+        subscription = "$subscriptionPrefix-$CALENDAR_UNDATED",
         columnId = CALENDAR_UNDATED,
         filter = DVFilter(relation = key, relationFormat = RelationFormat.DATE, condition = DVFilterCondition.EMPTY)
-    ) else days
+    )
+    return listOf(undated) + days
 }
 
 internal fun calendarDayForValue(value: Any?, zone: ZoneId): LocalDate? =

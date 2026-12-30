@@ -28,6 +28,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,12 +97,15 @@ internal fun BoardScreen(
     onCardMovedBetweenCells: (Id, Id, Id, Id?, Id?, Boolean) -> Unit = { _, _, _, _, _, _ -> },
     onCreateInCell: (Id, Id?) -> Unit = { _, _ -> },
     onColumnOrderChanged: (List<Id>) -> Unit = {},
-    todayRequest: Int = 0
+    todayRequest: Int = 0,
+    onTodayRevealed: (Int) -> Unit = {}
 ) {
     val scrollKey = board.scrollKey()
     val dragState = remember(scrollKey) { BoardDragState() }
     val columnDrag = remember(scrollKey) { BoardColumnDragState() }
     val columnIds = remember(board.columns) { board.columns.map { it.id } }
+    val rowColumnKeys = remember(columnIds, board.calendar?.firstDay) { columnIds.map(board::rowColumnKey) }
+    val currentRowColumnKeys by rememberUpdatedState(rowColumnKeys)
     val currentColumnIds by rememberUpdatedState(columnIds)
     val currentOnColumnOrderChanged by rememberUpdatedState(onColumnOrderChanged)
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -112,19 +116,21 @@ internal fun BoardScreen(
     }
     val lazyRowState = remember(scrollKey) {
         LazyListState(
-            if (savedRow == null) 0 else resolveBoardAnchor(savedRow, board.columns.map { it.id }),
+            if (savedRow == null) 0 else resolveBoardAnchor(savedRow, rowColumnKeys),
             savedRow?.offset ?: 0
         )
     }
-    LaunchedEffect(todayRequest, board.calendar, columnIds) {
-        if (todayRequest > 0) {
-            val todayIndex = columnIds.indexOf(board.calendar?.today?.toString())
-            if (todayIndex >= 0) lazyRowState.scrollToItem(todayIndex)
+    var rowRestored by remember(scrollKey) { mutableStateOf(savedRow == null || board.columns.isNotEmpty()) }
+    val todayIndex = columnIds.indexOf(board.calendar?.today?.toString())
+    LaunchedEffect(todayRequest, todayIndex) {
+        if (todayRequest > 0 && todayIndex >= 0) {
+            lazyRowState.scrollToItem(todayIndex)
+            rowRestored = true
+            onTodayRevealed(todayRequest)
         }
     }
     val rowFlingDecay = rememberSplineBasedDecay<Float>()
     val rowFling = remember(scrollKey, rowFlingDecay) { BoardFlingBehavior(rowFlingDecay) }
-    var rowRestored by remember(scrollKey) { mutableStateOf(savedRow == null || board.columns.isNotEmpty()) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var boardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -160,7 +166,7 @@ internal fun BoardScreen(
         scrollStore.register(scrollKey, null) {
             if (!rowRestored && savedRow != null &&
                 restoreGeneration == (scrollCoordinator?.inputGeneration ?: scrollStore.inputGeneration)
-            ) savedRow else rowScrollAnchor(lazyRowState, currentBoard.columns.map { it.id })
+            ) savedRow else rowScrollAnchor(lazyRowState, currentRowColumnKeys)
         }
         onDispose {
             currentStopDrag()
@@ -174,7 +180,7 @@ internal fun BoardScreen(
             restoreGeneration == (scrollCoordinator?.inputGeneration ?: scrollStore.inputGeneration) &&
             !lazyRowState.isScrollInProgress
         ) {
-            lazyRowState.scrollToItem(resolveBoardAnchor(savedRow, board.columns.map { it.id }), savedRow.offset)
+            lazyRowState.scrollToItem(resolveBoardAnchor(savedRow, rowColumnKeys), savedRow.offset)
             rowRestored = true
         }
     }
@@ -307,7 +313,7 @@ internal fun BoardScreen(
                     flingBehavior = rowFling,
                     userScrollEnabled = !dragState.isDragging && columnDrag.source == null
                 ) {
-                    itemsIndexed(board.columns, key = { _, column -> column.id }) { index, column ->
+                    itemsIndexed(board.columns, key = { index, _ -> rowColumnKeys[index] }) { index, column ->
                         DisposableEffect(column.id) { onDispose { dragState.columnBounds.remove(column.id) } }
                         Row(Modifier.fillMaxHeight()) {
                             if (index == 0) Spacer(Modifier.width(16.dp).fillMaxHeight()
@@ -328,30 +334,32 @@ internal fun BoardScreen(
                                 // The list keeps the height of its content, up to the height of
                                 // the board: a long column runs edge to edge under the floating
                                 // buttons and the system bar, and reserves that strip inside.
-                                BoardColumnContent(
-                                    column = column,
-                                    calendar = board.calendar != null,
-                                    isToday = board.calendar?.today?.toString() == column.id,
-                                    dragState = dragState,
-                                    targetColumnId = targetColumnId,
-                                    boardCoordsProvider = { boardCoords },
-                                    onCardClick = onCardClick,
-                                    onColumnLoadMore = onColumnLoadMore,
-                                    canCreateObject = canCreateObject,
-                                    onCreateInColumn = if (board.usesLocalColumnGroups) {
-                                        { columnId -> onCreateInCell(columnId, null) }
-                                    } else onCreateInColumn,
-                                    viewerId = scrollKey,
-                                    coordinator = scrollCoordinator,
-                                    scrollStore = scrollStore,
-                                    bottomClearance = BOTTOM_CONTROLS_CLEARANCE + bottomContentInset,
-                                    columnDrag = columnDrag.takeIf { board.canReorderColumns },
-                                    onShiftLeft = boardColumnShift(columnIds, index, isRtl, board.canReorderColumns,
-                                        onColumnOrderChanged),
-                                    onShiftRight = boardColumnShift(columnIds, index, !isRtl, board.canReorderColumns,
-                                        onColumnOrderChanged),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                key(column.id) {
+                                    BoardColumnContent(
+                                        column = column,
+                                        calendar = board.calendar != null,
+                                        isToday = board.calendar?.today?.toString() == column.id,
+                                        dragState = dragState,
+                                        targetColumnId = targetColumnId,
+                                        boardCoordsProvider = { boardCoords },
+                                        onCardClick = onCardClick,
+                                        onColumnLoadMore = onColumnLoadMore,
+                                        canCreateObject = canCreateObject,
+                                        onCreateInColumn = if (board.usesLocalColumnGroups) {
+                                            { columnId -> onCreateInCell(columnId, null) }
+                                        } else onCreateInColumn,
+                                        viewerId = scrollKey,
+                                        coordinator = scrollCoordinator,
+                                        scrollStore = scrollStore,
+                                        bottomClearance = BOTTOM_CONTROLS_CLEARANCE + bottomContentInset,
+                                        columnDrag = columnDrag.takeIf { board.canReorderColumns },
+                                        onShiftLeft = boardColumnShift(columnIds, index, isRtl, board.canReorderColumns,
+                                            onColumnOrderChanged),
+                                        onShiftRight = boardColumnShift(columnIds, index, !isRtl, board.canReorderColumns,
+                                            onColumnOrderChanged),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                                 // The spacer holds every point under the list, exactly as a
                                 // gutter does: a vertical drag reaches the header, and a
                                 // horizontal drag reaches the row. A hold and swipe under a

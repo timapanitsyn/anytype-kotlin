@@ -1,5 +1,6 @@
 package com.anytypeio.anytype.core_ui.widgets.dv.board
 
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -104,7 +105,8 @@ internal fun BoardSwimlanesScreen(
     scrollStore: BoardScrollStore = remember { BoardScrollStore() },
     onColumnOrderChanged: (List<Id>) -> Unit = {},
     onLaneCollapsedChanged: (Id, Boolean) -> Unit = { _, _ -> },
-    todayRequest: Int = 0
+    todayRequest: Int = 0,
+    onTodayRevealed: (Int) -> Unit = {}
 ) {
     val viewerId = board.scrollKey()
     val columnIds = remember(board.columns) { board.columns.map { it.id } }
@@ -323,13 +325,14 @@ internal fun BoardSwimlanesScreen(
                 panRestored = true
             }
         }
-        LaunchedEffect(todayRequest, board.calendar, columnIds, limit) {
-            if (todayRequest > 0) {
-                val index = columnIds.indexOf(board.calendar?.today?.toString())
-                if (index >= 0) {
-                    panOffset = (index.toLong() * stride).toFloat().coerceIn(0f, limit)
+        val todayIndex = columnIds.indexOf(board.calendar?.today?.toString())
+        LaunchedEffect(todayRequest, todayIndex, limit) {
+            if (todayRequest > 0 && todayIndex >= 0) {
+                horizontal.scroll(MutatePriority.UserInput) {
+                    scrollBy((todayIndex.toLong() * stride).toFloat() - currentPanOffset())
                     panRestored = true
                 }
+                onTodayRevealed(todayRequest)
             }
         }
         val visibleColumns by remember(board.columns.size, gapPx, leadingPx, columnPx, viewportWidthPx) {

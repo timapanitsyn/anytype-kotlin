@@ -8,7 +8,14 @@ import com.anytypeio.anytype.presentation.sets.model.Viewer
 internal fun Viewer.Board.scrollKey(): String {
     val columnKey = groupingKey?.let { "${id.length}:$id$it" } ?: id
     val key = laneGroupingKey?.let { "${columnKey.length}:$columnKey$it:lanes" } ?: columnKey
-    return calendar?.let { "calendar:${it.firstDay}:$key" } ?: key
+    return if (calendar != null) "calendar:$key" else key
+}
+
+/** Keeps a dated slot under the finger when previous/next replaces its date and cards. */
+internal fun Viewer.Board.rowColumnKey(columnId: String): String {
+    val week = calendar ?: return columnId
+    val day = (0L..6L).firstOrNull { week.firstDay.plusDays(it).toString() == columnId }
+    return day?.let { "calendar-weekday:${week.firstDay.plusDays(it).dayOfWeek}" } ?: columnId
 }
 
 internal fun boardStructureChanged(previous: Viewer.Board?, next: Viewer.Board): Boolean =

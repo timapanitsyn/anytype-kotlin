@@ -48,6 +48,7 @@ class BoardViewWidget @JvmOverloads constructor(
 
     var onWeekNavigate: (Int) -> Unit = {}
     private var todayRequest by mutableIntStateOf(0)
+    private var todayRequestSequence = 0
 
     var onCardClick: (Id) -> Unit = {}
     var onCardMoved: (cardId: Id, sourceColumnId: String, targetColumnId: String, targetOrderedIds: List<Id>?) -> Unit =
@@ -78,7 +79,7 @@ class BoardViewWidget @JvmOverloads constructor(
                 current.calendar?.let { week ->
                     CalendarWeekToolbar(week) { direction ->
                         cancelDrag()
-                        todayRequest = if (direction == 0) todayRequest + 1 else 0
+                        todayRequest = if (direction == 0) ++todayRequestSequence else 0
                         onWeekNavigate(direction)
                     }
                 }
@@ -99,6 +100,7 @@ class BoardViewWidget @JvmOverloads constructor(
                                 registerDragCancellation = { cancelActiveDrag = it },
                                 registerDragValidation = { validateActiveDrag = it },
                                 todayRequest = todayRequest,
+                                onTodayRevealed = ::onTodayRevealed,
                                 bottomContentInset = bottomInset
                             )
                         } else {
@@ -116,6 +118,7 @@ class BoardViewWidget @JvmOverloads constructor(
                                 scrollCoordinator = scrollCoordinator,
                                 scrollStore = scrollStore,
                                 todayRequest = todayRequest,
+                                onTodayRevealed = ::onTodayRevealed,
                                 bottomContentInset = bottomInset,
                                 registerDragCancellation = { cancelActiveDrag = it },
                                 registerDragValidation = { validateActiveDrag = it }
@@ -125,6 +128,10 @@ class BoardViewWidget @JvmOverloads constructor(
                 }
             }
         }
+    }
+
+    private fun onTodayRevealed(request: Int) {
+        if (todayRequest == request) todayRequest = 0
     }
 
     /** Paired with DataviewScrollHost's fixed Android-origin child geometry. */
@@ -137,7 +144,9 @@ class BoardViewWidget @JvmOverloads constructor(
     }
 
     fun setBoard(board: Viewer.Board) {
-        if (boardStructureChanged(boardState, board)) {
+        val changed = boardStructureChanged(boardState, board)
+        if (changed) {
+            if (boardState?.scrollKey() != board.scrollKey()) todayRequest = 0
             cancelDrag()
             scrollStore.capture()
             scrollCoordinator?.cancel()
@@ -145,7 +154,9 @@ class BoardViewWidget @JvmOverloads constructor(
         validateActiveDrag(board)
         // The visible subset cannot distinguish a hidden group from a removed group.
         // Keep bounded snapshots during group loading; prune only against backend membership.
-        board.knownColumnIds?.let { scrollStore.retainColumns(board.scrollKey(), it) }
+        if (board.calendar == null || changed) {
+            board.knownColumnIds?.let { scrollStore.retainColumns(board.scrollKey(), it) }
+        }
         this.boardState = board
     }
 

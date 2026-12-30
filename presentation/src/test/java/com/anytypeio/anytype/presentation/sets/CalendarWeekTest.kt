@@ -56,9 +56,21 @@ class CalendarWeekTest {
             showUndated = true, showWeekends = false, subscriptionPrefix = "test"
         )
         assertEquals(
-            listOf("2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15", CALENDAR_UNDATED),
+            listOf(CALENDAR_UNDATED, "2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15"),
             queries.map { it.columnId }
         )
+    }
+
+    @Test
+    fun `undated subscription is first and keeps its identity across weeks`() {
+        val start = LocalDate.of(2027, 1, 11)
+        val zone = ZoneId.of("Asia/Yekaterinburg")
+        val first = calendarColumnQueries(start, "customDue", zone, true, subscriptionPrefix = "test")
+        val next = calendarColumnQueries(start.plusWeeks(1), "customDue", zone, true, subscriptionPrefix = "test")
+
+        assertEquals(CALENDAR_UNDATED, first.first().columnId)
+        assertEquals(first.first(), next.first())
+        assertTrue(first.drop(1).none { it in next })
     }
 
     @Test

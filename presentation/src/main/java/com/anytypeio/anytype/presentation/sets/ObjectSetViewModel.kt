@@ -1691,6 +1691,10 @@ class ObjectSetViewModel(
                     current.currentViewerId != session.currentViewerId.value
                 ) return@collect
                 val viewState = rendered.state
+                val renderedCalendar = viewState.calendarBoard()
+                if (renderedCalendar != null &&
+                    renderedCalendar.calendar?.firstDay != calendarWeek(renderedCalendar.id).firstDay
+                ) return@collect
                 Timber.d("subscribeToDataViewViewer, newViewerState:[%s]", viewState::class.simpleName)
                 publishViewer(rendered)
                 pendingScrollToObject.value?.let { objectId ->
@@ -2066,7 +2070,7 @@ class ObjectSetViewModel(
         val pages = calendarPages.value?.takeIf { it.scope == scope }?.pages.orEmpty()
         val datedColumns = weekDays(week.firstDay, calendarIncludesWeekends(viewer.id)).map { it.toString() to it.format(dateFormatter) }
         val dates = if (axes.column?.isReadOnly == false) {
-            datedColumns + (CALENDAR_UNDATED to stringResourceProvider.getCalendarUndatedTitle())
+            listOf(CALENDAR_UNDATED to stringResourceProvider.getCalendarUndatedTitle()) + datedColumns
         } else {
             datedColumns
         }
@@ -2089,7 +2093,14 @@ class ObjectSetViewModel(
             )
         }
         val lanes = axes.lane?.let { axis ->
-            buildBoardLanes(
+            val previousLanes = if (pages.isEmpty()) {
+                activeCalendarBoard()?.takeIf {
+                    it.id == viewer.id && it.groupingKey == axes.column?.key && it.laneGroupingKey == axis.key
+                }?.lanes?.map { it.copy(cells = emptyMap()) }
+            } else null
+            // Hold the lane labels while loading the new week so the vertical list does not
+            // momentarily collapse to a single lane. Only current-week records populate cells.
+            previousLanes ?: buildBoardLanes(
                 axis, columns, emptySet(), emptyMap(), boardGroupOptions.value, objectStore,
                 urlBuilder, stringResourceProvider
             )
@@ -2822,11 +2833,13 @@ class ObjectSetViewModel(
         else weekDays(calendarWeek(viewer.id).firstDay, calendarIncludesWeekends(viewer.id))
             .any { it.toString() == id }
 
-    private fun activeCalendarBoard(): Viewer.Board? =
-        when (val state = _currentViewer.value) {
-            is DataViewViewState.Collection.Default -> state.viewer
-            is DataViewViewState.Set.Default -> state.viewer
-            is DataViewViewState.TypeSet.Default -> state.viewer
+    private fun activeCalendarBoard(): Viewer.Board? = _currentViewer.value.calendarBoard()
+
+    private fun DataViewViewState.calendarBoard(): Viewer.Board? =
+        when (this) {
+            is DataViewViewState.Collection.Default -> viewer
+            is DataViewViewState.Set.Default -> viewer
+            is DataViewViewState.TypeSet.Default -> viewer
             else -> null
         }.let { it as? Viewer.Board }?.takeIf { it.calendar != null }
 
