@@ -255,7 +255,7 @@ private suspend fun optionColor(
 
 // region Shared helpers
 
-private fun DVViewer.filteredRelations(
+internal fun DVViewer.filteredRelations(
     relations: List<ObjectWrapper.Relation>
 ): List<ObjectWrapper.Relation> = viewerRelations.mapNotNull { setting ->
     if (setting.isVisible && setting.key != Relations.NAME) {
@@ -265,7 +265,7 @@ private fun DVViewer.filteredRelations(
     }
 }
 
-private suspend fun ObjectWrapper.Basic.toCard(
+internal suspend fun ObjectWrapper.Basic.toCard(
     urlBuilder: UrlBuilder,
     viewerRelations: List<com.anytypeio.anytype.core_models.DVViewerRelation>,
     store: ObjectStore,

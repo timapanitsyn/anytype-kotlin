@@ -28,6 +28,7 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.anytypeio.anytype.core_models.DVViewerType
 import com.anytypeio.anytype.core_ui.R
 import com.anytypeio.anytype.core_ui.extensions.contentWidthDp
 import com.anytypeio.anytype.core_ui.extensions.simpleIcon
@@ -74,6 +75,11 @@ private fun ColumnScope.GroupByContent(
     val (title, options, allowNone) = when {
         uiState.showLaneByMenu -> Triple(R.string.board_group_rows_by, uiState.laneByItems, true)
         uiState.showCardColorByMenu -> Triple(R.string.board_color_cards_by, uiState.cardColorByItems, true)
+        uiState.layoutType == DVViewerType.CALENDAR -> Triple(
+            com.anytypeio.anytype.localization.R.string.dataview_calendar_date_property,
+            uiState.groupByItems,
+            false
+        )
         else -> Triple(R.string.view_layout_group_by_widget_title, uiState.groupByItems, false)
     }
     Spacer(modifier = Modifier.height(12.dp))

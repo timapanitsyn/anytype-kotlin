@@ -402,6 +402,7 @@ open class ObjectSetFragment :
             // drag). See BoardViewWidget.
             binding.boardView.apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                onWeekNavigate = vm::onCalendarWeekNavigate
                 onCardClick = { id ->
                     retainScrollState()
                     vm.onObjectHeaderClicked(id)

@@ -354,7 +354,8 @@ data class Block(
                 val condition: Condition,
                 val quickOption: QuickOption = QuickOption.EXACT_DATE,
                 val value: Any? = null,
-                val nestedFilters: List<Filter> = emptyList()
+                val nestedFilters: List<Filter> = emptyList(),
+                val includeTime: Boolean = false
             ) {
                 /**
                  * A filter is considered "advanced" if it uses AND/OR operators

@@ -10,6 +10,7 @@ import com.anytypeio.anytype.presentation.relations.model.DefaultObjectRelationV
 import com.anytypeio.anytype.presentation.sets.model.Viewer.Filter.Condition.Checkbox.None
 import kotlinx.parcelize.Parcelize
 import kotlinx.parcelize.RawValue
+import java.time.LocalDate
 
 sealed class Viewer {
 
@@ -149,8 +150,16 @@ sealed class Viewer {
         val usesLocalColumnGroups: Boolean = false,
         val emptyColumnId: Id? = null,
         val canReorderColumns: Boolean = false,
-        val collapsedLaneIds: Set<Id> = emptySet()
+        val collapsedLaneIds: Set<Id> = emptySet(),
+        val calendar: Week? = null
     ) : Viewer() {
+        data class Week(
+            val firstDay: LocalDate,
+            val today: LocalDate,
+            val hasDateProperty: Boolean = true,
+            val canSetDate: Boolean = true
+        )
+
         data class Column(
             val id: String,
             val label: String,

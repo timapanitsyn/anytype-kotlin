@@ -150,6 +150,10 @@ class StringResourceProviderImpl @Inject constructor(private val context: Contex
         return context.getString(LocalizationR.string.channel_members_subtitle, editors, writersLimit, viewers, readersLimit)
     }
 
+    override fun getCalendarUndatedTitle(): String {
+        return context.getString(LocalizationR.string.dataview_calendar_undated)
+    }
+
     override fun getKanbanEmptyColumnTitle(): String {
         return context.getString(LocalizationR.string.dataview_board_no_value)
     }

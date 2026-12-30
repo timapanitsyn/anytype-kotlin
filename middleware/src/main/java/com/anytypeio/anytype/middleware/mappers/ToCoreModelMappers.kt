@@ -677,7 +677,8 @@ fun MDVFilter.toCoreModels(): DVFilter = DVFilter(
     quickOption = quickOption.toCoreModels(),
     value = value_,
     relationFormat = format.format(),
-    nestedFilters = nestedFilters.map { it.toCoreModels() }
+    nestedFilters = nestedFilters.map { it.toCoreModels() },
+    includeTime = includeTime
 )
 
 fun MDVFilterCondition.toCoreModels(): DVFilterCondition = when (this) {

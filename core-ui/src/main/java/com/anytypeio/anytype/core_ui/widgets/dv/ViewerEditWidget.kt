@@ -189,6 +189,7 @@ fun ViewerEditWidgetContent(
                 DVViewerType.GRID -> stringResource(id = R.string.view_grid)
                 DVViewerType.GALLERY -> stringResource(id = R.string.view_gallery)
                 DVViewerType.BOARD -> stringResource(id = R.string.view_kanban)
+                DVViewerType.CALENDAR -> stringResource(com.anytypeio.anytype.localization.R.string.dataview_calendar_week)
                 else -> stringResource(id = R.string.none)
             }
             ColumnItem(

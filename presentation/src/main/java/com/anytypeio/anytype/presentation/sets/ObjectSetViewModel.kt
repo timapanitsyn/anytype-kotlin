@@ -158,6 +158,10 @@ import com.anytypeio.anytype.presentation.widgets.enterEditing
 import com.anytypeio.anytype.presentation.widgets.exitEditing
 import com.anytypeio.anytype.presentation.widgets.hideMoreMenu
 import com.anytypeio.anytype.presentation.widgets.showMoreMenu
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -408,6 +412,41 @@ class ObjectSetViewModel(
     private val boardSubscriptionError = MutableStateFlow<Throwable?>(null)
 
     /** Fires a board re-render whenever any board-specific flow changes. */
+    private data class CalendarRecordScope(val viewId: Id, val dateKey: Key, val weekStart: LocalDate)
+
+    private data class ColumnRequest(
+        val params: BoardRecordsSubscriptionContainer.Params,
+        val calendar: CalendarRecordScope? = null
+    )
+
+    private data class CalendarPages(
+        val scope: CalendarRecordScope,
+        val pages: Map<Id, BoardRecordsSubscriptionContainer.GroupPage> = emptyMap(),
+        val failed: Boolean = false
+    )
+
+    private val calendarPages = MutableStateFlow<CalendarPages?>(null)
+    private data class CalendarSelection(val anchor: LocalDate, val revealWeekend: Boolean = false)
+    private val calendarAnchors = MutableStateFlow<Map<Id, CalendarSelection>>(emptyMap())
+
+    private fun calendarWeek(viewId: Id, today: LocalDate = LocalDate.now()): Viewer.Board.Week =
+        Viewer.Board.Week(weekStart(calendarAnchors.value[viewId]?.anchor ?: today), today)
+
+    private suspend fun calendarIncludesWeekends(viewerId: Id): Boolean =
+        calendarAnchors.value[viewerId]?.revealWeekend == true || calendarShowsWeekends(viewerId)
+
+    fun onCalendarWeekNavigate(direction: Int) {
+        val viewer = stateReducer.state.value.dataViewStateOrNull()
+            ?.viewerByIdOrFirst(session.currentViewerId.value)
+            ?.takeIf { it.type == DVViewerType.CALENDAR } ?: return
+        val today = LocalDate.now()
+        calendarAnchors.update { anchors ->
+            val selection = if (direction == 0) CalendarSelection(today, revealWeekend = today.isWeekend())
+            else CalendarSelection((anchors[viewer.id]?.anchor ?: today).plusWeeks(direction.toLong()))
+            anchors + (viewer.id to selection)
+        }
+    }
+
     private val boardRenderTrigger = combine(
         boardGroupOptions,
         boardGroups,
@@ -422,7 +461,7 @@ class ObjectSetViewModel(
         dataViewOptionsVersion,
         boardProjection,
         boardAxisObjects,
-        boardPreferenceRevision
+        combine(boardPreferenceRevision, calendarAnchors, calendarPages) { _, _, _ -> Unit }
     ) { _, _, _, _, _ -> Unit }
 
     private val _dvViews = MutableStateFlow<List<ViewerView>>(emptyList())
@@ -645,7 +684,10 @@ class ObjectSetViewModel(
                             viewer = pair.first,
                             storeOfRelations = storeOfRelations,
                             relationLinks = dataView.dataViewContent.relationLinks,
-                            boardAxes = if (pair.first.type == DVViewerType.BOARD) boardAxes(pair.first) else null
+                            boardAxes = if (pair.first.type == DVViewerType.BOARD ||
+                                pair.first.type == DVViewerType.CALENDAR) boardAxes(pair.first) else null,
+                            showCalendarWeekends = pair.first.type != DVViewerType.CALENDAR ||
+                                calendarShowsWeekends(pair.first.id)
                         )
                     } else {
                         viewerEditWidgetState.value = ViewerEditWidgetUi.Init
@@ -886,7 +928,9 @@ class ObjectSetViewModel(
                 }
                 .flatMapLatest { (query, fingerprint) ->
                 val activeViewer = query.state.dataViewStateOrNull()?.viewerByIdOrFirst(query.currentViewerId)
-                if (activeViewer?.type == DVViewerType.BOARD && isKanbanEnabled.value) {
+                if (activeViewer?.type == DVViewerType.CALENDAR ||
+                    activeViewer?.type == DVViewerType.BOARD && isKanbanEnabled.value
+                ) {
                     // An enabled board is driven entirely by per-column record subscriptions
                     // (subscribeToBoardRecords), not the single flat 50-record window. When the
                     // experimental flag is off the board is unsupported, so the normal sub runs.
@@ -1252,15 +1296,21 @@ class ObjectSetViewModel(
             .joinToString("") { "${it.length}:$it" }
     }
 
+    private suspend fun calendarShowsWeekends(viewerId: Id): Boolean =
+        boardPreferenceScope(viewerId)?.let {
+            userSettingsRepository.getBoardRelation("calendar:$it", "hideWeekends")
+        } != "true"
+
     private suspend fun boardAxes(viewer: DVViewer): BoardAxes {
-        val scope = boardPreferenceScope(viewer.id)
-        val localColumn = scope?.let { userSettingsRepository.getBoardRelation(it, "column") }
+        val calendar = viewer.type == DVViewerType.CALENDAR
+        val scope = boardPreferenceScope(viewer.id)?.let { if (calendar) "calendar:$it" else it }
+        val localColumn = scope?.takeUnless { calendar }?.let { userSettingsRepository.getBoardRelation(it, "column") }
             ?.let { storeOfRelations.getByKey(it) }
             ?.takeIf { it.isValidToUse && it.format in BOARD_GROUP_BY_FORMATS }
             ?.toBoardAxis()
         val column = localColumn ?: viewer.groupRelationKey?.takeIf { it.isNotBlank() }?.let { key ->
             storeOfRelations.getByKey(key)?.toBoardAxis() ?: BoardAxis(key, format = null)
-        }
+        }?.takeUnless { calendar && it.format != null && it.format != RelationFormat.DATE }
         val lane = scope?.let { userSettingsRepository.getBoardRelation(it, "lane") }
             ?.takeUnless { it == column?.key }
             ?.let { storeOfRelations.getByKey(it) }
@@ -1314,62 +1364,93 @@ class ObjectSetViewModel(
             // issuing any new subscribe request — see [unsubscribeJob].
             unsubscribeJob?.join()
             combine(
-                stateReducer.state, session.currentViewerId, boardGroups, isKanbanEnabled, boardPreferenceRevision
+                stateReducer.state, session.currentViewerId, boardGroups, isKanbanEnabled,
+                combine(boardPreferenceRevision, calendarAnchors, storeOfRelations.trackChanges()) { _, _, _ -> Unit }
             ) { state, currentViewId, snapshot, kanbanEnabled, _ ->
                 val dataView = state.dataViewStateOrNull()
                 val viewer = dataView?.viewerByIdOrFirst(currentViewId)
-                if (kanbanEnabled && dataView != null && viewer != null &&
-                    viewer.type == DVViewerType.BOARD && snapshot?.groups?.isNotEmpty() == true
-                ) {
-                    buildBoardRecordsParams(dataView, viewer, snapshot)
+                val calendar = dataView?.takeIf { it.isInitialized }
+                    ?.let { viewer?.takeIf { it.type == DVViewerType.CALENDAR } }
+                val calendarScope = calendar?.let {
+                    val key = boardAxes(it).column?.key ?: return@combine null
+                    CalendarRecordScope(it.id, key, calendarWeek(it.id).firstDay)
+                }
+                val hasBoardGroups = kanbanEnabled && viewer?.type == DVViewerType.BOARD &&
+                    snapshot?.groups?.isNotEmpty() == true
+                if (dataView != null && viewer != null && (calendarScope != null || hasBoardGroups)) {
+                    buildBoardRecordsParams(dataView, viewer, snapshot, calendarScope)
+                        ?.let { ColumnRequest(it, calendarScope) }
                 } else {
                     null
                 }
             }
                 .distinctUntilChanged()
-                .flatMapLatest { params ->
-                    // flatMapLatest only cancels the client flow; each column's backend
-                    // subscription is an external resource that must be cancelled explicitly.
-                    // Unchanged columns keep their subscription id (re-subscribing on the same
-                    // id replaces server-side); columns absent from the new params are stale
-                    // and would otherwise stream on the middleware until the session ends.
+                .flatMapLatest { request ->
+                    // Keep the new week visible while dropping data from an earlier request.
+                    val calendar = request?.calendar
+                    calendarPages.value = calendar?.let { CalendarPages(it) }
+                    val params = request?.params
                     val newIds = params?.columns?.map { it.subscription }.orEmpty()
                     val stale = boardRecordSubscriptionIds.filterNot { it in newIds }
                     if (stale.isNotEmpty()) boardRecordsSubscriptionContainer.unsubscribe(stale)
                     boardRecordSubscriptionIds = newIds
-                    if (params != null) {
+                    val updates = if (params != null) {
                         boardRecordsSubscriptionContainer.observe(params)
                     } else {
                         flowOf(emptyMap())
                     }
+                    updates.onEach { records ->
+                        if (calendar != null) calendarPages.value = CalendarPages(calendar, records)
+                        else boardRecords.value = records
+                    }.catch { error ->
+                        Timber.e(error, "Error in column records subscription")
+                        if (calendar != null) calendarPages.value = CalendarPages(calendar, failed = true)
+                        else {
+                            boardSubscriptionError.value = error
+                            boardRecords.value = emptyMap()
+                        }
+                    }
                 }
-                .catch { e ->
-                    Timber.e(e, "Error in board records subscription")
-                    boardSubscriptionError.value = e
-                    emit(emptyMap())
-                }
-                .collect { records ->
-                    boardRecords.value = records
-                }
+                .collect()
         }
     }
 
     private suspend fun buildBoardRecordsParams(
         state: ObjectState.DataView,
         viewer: DVViewer,
-        snapshot: BoardGroupsSnapshot
+        snapshot: BoardGroupsSnapshot?,
+        calendar: CalendarRecordScope?
     ): BoardRecordsSubscriptionContainer.Params? {
         val axes = boardAxes(viewer)
         val relationKey = axes.column?.key ?: return null
-        if (!snapshot.matches(relationKey, axes.usesLocalColumns)) return null
-        val columnQueries = boardColumnQueries(snapshot.groups, relationKey)
-        if (columnQueries.isEmpty()) return null
+        val columns = if (calendar != null) {
+            if (calendar.dateKey != relationKey) return null
+            calendarColumnQueries(
+                start = calendar.weekStart,
+                key = relationKey,
+                zone = ZoneId.systemDefault(),
+                showUndated = axes.column?.isReadOnly != true,
+                showWeekends = calendarIncludesWeekends(viewer.id),
+                subscriptionPrefix = listOf(vmParams.ctx, "calendar-records", state.dataViewBlock.id, viewer.id, relationKey)
+                    .joinToString("-")
+            )
+        } else {
+            if (snapshot?.matches(relationKey, axes.usesLocalColumns) != true) return null
+            boardColumnQueries(snapshot.groups, relationKey).map { query ->
+                BoardRecordsSubscriptionContainer.Column(
+                    subscription = vmParams.ctx + "-board-records-" + query.columnId,
+                    columnId = query.columnId,
+                    filter = query.filter
+                )
+            }
+        }
+        if (columns.isEmpty()) return null
         val baseFilters = buildList {
             addAll(viewer.filters.updateFormatForSubscription(storeOfRelations, filterValueTemplates()).removeUnsupportedFilters())
             addAll(defaultDataViewFilters())
         }
         val keys = defaultDataViewKeys + state.dataViewContent.relationLinks.map { it.key } +
-            listOfNotNull(relationKey, axes.lane?.key, axes.cardColorKey)
+            listOfNotNull(relationKey, axes.lane?.key, axes.cardColorKey, Relations.IS_READ_ONLY.takeIf { calendar != null })
         val sorts = viewer.sorts.ifEmpty {
             listOf(
                 DVSort(
@@ -1395,13 +1476,6 @@ class ObjectSetViewModel(
                 sources = state.filterOutDeletedAndMissingObjects(state.getSetOfValue(vmParams.ctx))
                 collection = null
             }
-        }
-        val columns = columnQueries.map { query ->
-            BoardRecordsSubscriptionContainer.Column(
-                subscription = vmParams.ctx + "-board-records-" + query.columnId,
-                columnId = query.columnId,
-                filter = query.filter
-            )
         }
         // Keys the board card actually displays (visible viewer relations); mirrors
         // BoardViewMapper.filteredRelations. Used to keep amend re-render suppression fail-safe.
@@ -1437,7 +1511,8 @@ class ObjectSetViewModel(
                 boardPreferenceRevision, storeOfRelations.trackChanges()
             ) { state, currentViewId, kanbanEnabled, _, _ ->
                 val viewer = state.dataViewStateOrNull()?.viewerByIdOrFirst(currentViewId)
-                if (kanbanEnabled && viewer?.type == DVViewerType.BOARD) {
+                if (viewer != null && (viewer.type == DVViewerType.CALENDAR ||
+                        kanbanEnabled && viewer.type == DVViewerType.BOARD)) {
                     val axes = boardAxes(viewer)
                     listOfNotNull(axes.column, axes.lane)
                         .filter { it.format == null || it.format == RelationFormat.STATUS || it.format == RelationFormat.TAG }
@@ -1693,9 +1768,13 @@ class ObjectSetViewModel(
 
     /** An active board whose group/record subscription died renders an explicit error. */
     private fun hasBoardSubscriptionFailed(viewer: DVViewer?): Boolean =
-        boardSubscriptionError.value != null
-                && viewer?.type == DVViewerType.BOARD
-                && isKanbanEnabled.value
+        when (viewer?.type) {
+            DVViewerType.CALENDAR -> calendarPages.value?.run {
+                scope == CalendarRecordScope(viewer.id, viewer.groupRelationKey.orEmpty(), calendarWeek(viewer.id).firstDay) && failed
+            } == true
+            DVViewerType.BOARD -> isKanbanEnabled.value && boardSubscriptionError.value != null
+            else -> false
+        }
 
     private suspend fun processCollectionState(
         dataViewState: DataViewState,
@@ -1806,7 +1885,7 @@ class ObjectSetViewModel(
                 }
                 val axes = viewer?.takeIf { it.type == DVViewerType.BOARD }?.let { boardAxes(it) }
                 val groupingScope = viewer?.let { boardGroupingScope(it.id, axes) }
-                val render = viewer?.render(
+                val render = viewer?.let { renderCalendar(it, relations) } ?: viewer?.render(
                     coverImageHashProvider = coverImageHashProvider,
                     builder = urlBuilder,
                     objects = dataViewState.objects,
@@ -1909,7 +1988,7 @@ class ObjectSetViewModel(
                 }
                 val axes = viewer?.takeIf { it.type == DVViewerType.BOARD }?.let { boardAxes(it) }
                 val groupingScope = viewer?.let { boardGroupingScope(it.id, axes) }
-                val render = viewer?.render(
+                val render = viewer?.let { renderCalendar(it, relations) } ?: viewer?.render(
                     coverImageHashProvider = coverImageHashProvider,
                     builder = urlBuilder,
                     objects = dataViewState.objects,
@@ -1973,6 +2052,63 @@ class ObjectSetViewModel(
         }
     }
 
+    private suspend fun renderCalendar(viewer: DVViewer, relations: List<ObjectWrapper.Relation>): Viewer.Board? {
+        if (viewer.type != DVViewerType.CALENDAR) return null
+        val axes = boardAxes(viewer)
+        val week = calendarWeek(viewer.id).copy(
+            hasDateProperty = axes.column != null,
+            canSetDate = axes.column?.isReadOnly == false
+        )
+        val zone = ZoneId.systemDefault()
+        val dateFormatter = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
+        val visibleRelations = viewer.filteredRelations(relations)
+        val scope = axes.column?.let { CalendarRecordScope(viewer.id, it.key, week.firstDay) }
+        val pages = calendarPages.value?.takeIf { it.scope == scope }?.pages.orEmpty()
+        val datedColumns = weekDays(week.firstDay, calendarIncludesWeekends(viewer.id)).map { it.toString() to it.format(dateFormatter) }
+        val dates = if (axes.column?.isReadOnly == false) {
+            datedColumns + (CALENDAR_UNDATED to stringResourceProvider.getCalendarUndatedTitle())
+        } else {
+            datedColumns
+        }
+        val columns = dates.filter { week.hasDateProperty }.map { (id, label) ->
+            val page = pages[id]
+            Viewer.Board.Column(
+                id = id,
+                label = label,
+                cards = page?.ids.orEmpty().mapNotNull { objectId ->
+                    val record = objectStore.get(objectId)?.takeIf { it.isValid } ?: return@mapNotNull null
+                    val date = calendarDayForValue(record.map[axes.column?.key], zone)
+                    if (id != (date?.toString() ?: CALENDAR_UNDATED)) return@mapNotNull null
+                    val colors = axes.cardColorKey?.let { boardLinkIds(record.map[it]) }.orEmpty()
+                    val color = colors.firstNotNullOfOrNull { key -> boardGroupOptions.value[key]?.color }
+                    record.toCard(urlBuilder, viewer.viewerRelations, objectStore, visibleRelations,
+                        fieldParser, storeOfObjectTypes, viewer.hideIcon, color)
+                },
+                count = page?.total ?: 0,
+                hasLoadedRecords = page != null
+            )
+        }
+        val lanes = axes.lane?.let { axis ->
+            buildBoardLanes(
+                axis, columns, emptySet(), emptyMap(), boardGroupOptions.value, objectStore,
+                urlBuilder, stringResourceProvider
+            )
+        }.orEmpty()
+        return Viewer.Board(
+            id = viewer.id,
+            title = viewer.name,
+            columns = columns,
+            groupingKey = axes.column?.key,
+            knownColumnIds = columns.mapTo(mutableSetOf()) { it.id },
+            lanes = lanes,
+            laneGroupingKey = axes.lane?.key?.takeIf { week.hasDateProperty },
+            canMove = isOwnerOrEditor && (axes.column?.isReadOnly == false || axes.lane?.isReadOnly == false),
+            usesLocalColumnGroups = true,
+            collapsedLaneIds = boardCollapsedLaneIds(boardGroupingScope(viewer.id, axes)),
+            calendar = week
+        )
+    }
+
     private suspend fun renderViewer(
         objectState: ObjectState.DataView.Collection,
         dataViewState: DataViewState.Loaded,
@@ -1980,6 +2116,7 @@ class ObjectSetViewModel(
         relations: List<ObjectWrapper.Relation>
     ): Viewer? {
         return dvViewer?.let {
+            renderCalendar(it, relations)?.let { calendar -> return calendar }
             val objectOrderIds = objectState.getObjectOrderIds(dvViewer.id)
             val axes = if (it.type == DVViewerType.BOARD) boardAxes(it) else null
             val groupingScope = boardGroupingScope(it.id, axes)
@@ -2614,6 +2751,13 @@ class ObjectSetViewModel(
                     ) != viewer || !isOwnerOrEditor) return@withLock
                 val axes = boardAxes(viewer)
                 val column = axes.column ?: return@withLock
+                if (viewer.type == DVViewerType.CALENDAR) {
+                    moveCalendarCard(
+                        viewer, axes, cardId, sourceColumnId, targetColumnId,
+                        sourceLaneId, targetLaneId, add
+                    )
+                    return@withLock
+                }
                 val groups = boardGroupsFor(axes).orEmpty()
                 if (groups.isEmpty() || sourceColumnId !in boardColumnIds(groups) ||
                     targetColumnId !in boardColumnIds(groups)) return@withLock
@@ -2673,6 +2817,68 @@ class ObjectSetViewModel(
         }
     }
 
+    private suspend fun calendarHasColumn(viewer: DVViewer, axis: BoardAxis, id: Id): Boolean =
+        if (id == CALENDAR_UNDATED) !axis.isReadOnly
+        else weekDays(calendarWeek(viewer.id).firstDay, calendarIncludesWeekends(viewer.id))
+            .any { it.toString() == id }
+
+    private fun activeCalendarBoard(): Viewer.Board? =
+        when (val state = _currentViewer.value) {
+            is DataViewViewState.Collection.Default -> state.viewer
+            is DataViewViewState.Set.Default -> state.viewer
+            is DataViewViewState.TypeSet.Default -> state.viewer
+            else -> null
+        }.let { it as? Viewer.Board }?.takeIf { it.calendar != null }
+
+    private suspend fun moveCalendarCard(
+        viewer: DVViewer,
+        axes: BoardAxes,
+        objectId: Id,
+        source: Id,
+        target: Id,
+        sourceLane: Id?,
+        targetLane: Id?,
+        add: Boolean
+    ) {
+        val date = axes.column ?: return
+        if (!calendarHasColumn(viewer, date, source) || !calendarHasColumn(viewer, date, target)) return
+        val shown = activeCalendarBoard()?.takeIf {
+            it.id == viewer.id && it.groupingKey == date.key &&
+                it.laneGroupingKey == axes.lane?.key && it.calendar?.firstDay == calendarWeek(viewer.id).firstDay
+        } ?: return
+        if (shown.columns.none { it.id == source && it.cards.any { card -> card.objectId == objectId } }) return
+        val record = objectStore.get(objectId)
+            ?.takeIf { it.isValid && it.map[Relations.IS_READ_ONLY] != true } ?: return
+        val zone = ZoneId.systemDefault()
+        val currentDate = record.map[date.key]
+        if (source != (calendarDayForValue(currentDate, zone)?.toString() ?: CALENDAR_UNDATED)) return
+        val changes = mutableMapOf<Key, Any?>()
+        if (source != target) {
+            if (date.isReadOnly) return
+            changes[date.key] = if (target == CALENDAR_UNDATED) null
+                else calendarDateForDrop(LocalDate.parse(target), currentDate, zone).toDouble()
+        }
+        if (sourceLane != targetLane) {
+            val lane = axes.lane ?: return
+            if (sourceLane == null || targetLane == null || shown.lanes.none { it.id == targetLane }) return
+            val change = computeBoardLinkChange(
+                lane,
+                record.map[lane.key],
+                sourceLane.takeUnless { it == BOARD_EMPTY_GROUP_ID }.orEmpty(),
+                targetLane.takeUnless { it == BOARD_EMPTY_GROUP_ID }.orEmpty(),
+                add
+            ) as? BoardCardMove.Write ?: return
+            changes[lane.key] = change.value
+        }
+        if (changes.isEmpty() || !isOwnerOrEditor ||
+            stateReducer.state.value.dataViewStateOrNull()?.viewerByIdOrFirst(session.currentViewerId.value) != viewer
+        ) return
+        setObjectDetails.update(objectId, changes).process(
+            failure = { Timber.e(it, "Error moving calendar card") },
+            success = { dispatcher.send(it) }
+        )
+    }
+
     private fun singleBoardGroupValue(columnId: Id, group: DataViewGroup.Value?): Id? = when (group) {
         is DataViewGroup.Value.Link -> group.id
         is DataViewGroup.Value.Status -> group.id
@@ -2717,11 +2923,21 @@ class ObjectSetViewModel(
         viewModelScope.launch {
             try {
                 val axes = boardAxes(viewer)
-                val groups = boardGroupsFor(axes).orEmpty()
                 val extraPrefilled = mutableMapOf<Key, Any?>()
                 val column = axes.column
-                if (column != null && groups.isEmpty()) return@launch
-                if (column != null && !column.isReadOnly) {
+                val calendar = viewer.type == DVViewerType.CALENDAR
+                val groups = if (calendar) emptyList() else boardGroupsFor(axes).orEmpty()
+                if (calendar) {
+                    if (column == null || column.isReadOnly || !calendarHasColumn(viewer, column, columnId)) {
+                        return@launch
+                    }
+                    val current = stateReducer.state.value.dataViewStateOrNull()
+                        ?.viewerByIdOrFirst(session.currentViewerId.value)
+                    if (current != viewer) return@launch
+                    extraPrefilled[column.key] = if (columnId == CALENDAR_UNDATED) null else
+                        calendarDateForDrop(LocalDate.parse(columnId), null, ZoneId.systemDefault()).toDouble()
+                } else if (column != null && !column.isReadOnly) {
+                    if (groups.isEmpty()) return@launch
                     if (columnId !in boardColumnIds(groups)) return@launch
                     val target = groups.firstOrNull { it.id == columnId }?.value
                     val change = when (target) {
@@ -2746,7 +2962,11 @@ class ObjectSetViewModel(
                 }
                 if (laneId != null) {
                     val lane = axes.lane?.takeUnless { it.isReadOnly } ?: return@launch
-                    if (laneId != BOARD_EMPTY_GROUP_ID && laneId !in boardProjection.value[lane.key].orEmpty()) {
+                    if (calendar) {
+                        if (activeCalendarBoard()?.lanes?.none { it.id == laneId } != false) return@launch
+                    } else if (laneId != BOARD_EMPTY_GROUP_ID &&
+                        laneId !in boardProjection.value[lane.key].orEmpty()
+                    ) {
                         return@launch
                     }
                     extraPrefilled[lane.key] = listOf(laneId).takeUnless { laneId == BOARD_EMPTY_GROUP_ID }
@@ -2891,7 +3111,8 @@ class ObjectSetViewModel(
         viewModelScope.launch {
             val viewer = stateReducer.state.value.dataViewStateOrNull()
                 ?.viewerByIdOrFirst(session.currentViewerId.value)
-                ?.takeIf { it.id == board.id && it.type == DVViewerType.BOARD } ?: return@launch
+                ?.takeIf { it.id == board.id && (it.type == DVViewerType.BOARD || it.type == DVViewerType.CALENDAR) }
+                ?: return@launch
             val axes = boardAxes(viewer)
             if (axes.column?.key != board.groupingKey || axes.lane?.key != board.laneGroupingKey) return@launch
             val scope = boardGroupingScope(viewer.id, axes) ?: return@launch
@@ -5260,6 +5481,25 @@ if (effectiveType.recommendedLayout == ObjectType.Layout.SET || effectiveType.re
                     showCoverMenu = false
                 )
 
+            is ViewerLayoutWidgetUi.Action.CalendarWeekends -> {
+                val current = viewerLayoutWidgetState.value
+                if (current.layoutType != DVViewerType.CALENDAR) return
+                val viewerId = current.viewer ?: return
+                viewModelScope.launch {
+                    val scope = boardPreferenceScope(viewerId) ?: return@launch
+                    userSettingsRepository.setBoardRelation(
+                        "calendar:$scope", "hideWeekends", "true".takeUnless { action.toggled }
+                    )
+                    calendarAnchors.update { selections ->
+                        val selection = selections[viewerId]
+                        if (selection?.revealWeekend == true) {
+                            selections + (viewerId to selection.copy(revealWeekend = false))
+                        } else selections
+                    }
+                    boardPreferenceRevision.update { it + 1 }
+                }
+            }
+
             is ViewerLayoutWidgetUi.Action.ColorColumns -> {
                 viewModelScope.launch {
                     proceedWithUpdateViewer(
@@ -5282,7 +5522,12 @@ if (effectiveType.recommendedLayout == ObjectType.Layout.SET || effectiveType.re
                 viewModelScope.launch {
                     val key = action.item.relationKey.key
                     val scope = boardPreferenceScope(viewerId)
-                    if (scope != null && isBoardGroupingSwapped(scope)) {
+                    if (current.layoutType == DVViewerType.CALENDAR) {
+                        if (current.groupByItems.none { it.relationKey.key == key }) return@launch
+                        proceedWithUpdateViewer(viewerId = viewerId) { viewer ->
+                            if (viewer.type == DVViewerType.CALENDAR) viewer.copy(groupRelationKey = key) else viewer
+                        }
+                    } else if (scope != null && isBoardGroupingSwapped(scope)) {
                         val lane = current.laneByItems.firstOrNull { it.isChecked }?.relationKey?.key
                         userSettingsRepository.setBoardGrouping(scope, key, lane?.takeUnless { it == key })
                         boardPreferenceRevision.update { it + 1 }
@@ -5325,8 +5570,10 @@ if (effectiveType.recommendedLayout == ObjectType.Layout.SET || effectiveType.re
                 val key = action.item?.relationKey?.key
                 if (key != null && current.laneByItems.none { it.relationKey.key == key }) return
                 viewModelScope.launch {
-                    val scope = boardPreferenceScope(viewerId) ?: return@launch
-                    if (isBoardGroupingSwapped(scope)) {
+                    val prefScope = boardPreferenceScope(viewerId) ?: return@launch
+                    val calendar = current.layoutType == DVViewerType.CALENDAR
+                    val scope = if (calendar) "calendar:$prefScope" else prefScope
+                    if (!calendar && isBoardGroupingSwapped(scope)) {
                         val column = current.groupByItems.firstOrNull { it.isChecked }?.relationKey?.key
                         userSettingsRepository.setBoardGrouping(scope, column, key)
                     } else {
@@ -5361,7 +5608,8 @@ if (effectiveType.recommendedLayout == ObjectType.Layout.SET || effectiveType.re
                 if (key != null && current.cardColorByItems.none { it.relationKey.key == key }) return
                 viewModelScope.launch {
                     val scope = boardPreferenceScope(viewerId) ?: return@launch
-                    userSettingsRepository.setBoardRelation(scope, "cardColor", key)
+                    val preferenceScope = if (current.layoutType == DVViewerType.CALENDAR) "calendar:$scope" else scope
+                    userSettingsRepository.setBoardRelation(preferenceScope, "cardColor", key)
                     boardPreferenceRevision.update { it + 1 }
                 }
             }

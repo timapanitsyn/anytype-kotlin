@@ -2213,4 +2213,12 @@
     <string name="offline_downloads_value_1gb">1 GB</string>
     <string name="offline_downloads_value_unlimited">Неограниченно</string>
     <string name="device_storage_used">Device storage used</string>
+    <string name="dataview_calendar_today">Сегодня</string>
+    <string name="dataview_calendar_previous_week">Предыдущая неделя</string>
+    <string name="dataview_calendar_next_week">Следующая неделя</string>
+    <string name="dataview_calendar_undated">Без даты</string>
+    <string name="dataview_calendar_choose_date">Выберите свойство даты в настройках вида</string>
+    <string name="dataview_calendar_date_property">Свойство даты</string>
+    <string name="dataview_calendar_show_weekends">Показывать выходные</string>
+    <string name="dataview_calendar_week">Неделя</string>
 </resources>

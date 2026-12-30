@@ -95,7 +95,8 @@ internal fun BoardScreen(
     bottomContentInset: androidx.compose.ui.unit.Dp = 0.dp,
     onCardMovedBetweenCells: (Id, Id, Id, Id?, Id?, Boolean) -> Unit = { _, _, _, _, _, _ -> },
     onCreateInCell: (Id, Id?) -> Unit = { _, _ -> },
-    onColumnOrderChanged: (List<Id>) -> Unit = {}
+    onColumnOrderChanged: (List<Id>) -> Unit = {},
+    todayRequest: Int = 0
 ) {
     val scrollKey = board.scrollKey()
     val dragState = remember(scrollKey) { BoardDragState() }
@@ -114,6 +115,12 @@ internal fun BoardScreen(
             if (savedRow == null) 0 else resolveBoardAnchor(savedRow, board.columns.map { it.id }),
             savedRow?.offset ?: 0
         )
+    }
+    LaunchedEffect(todayRequest, board.calendar, columnIds) {
+        if (todayRequest > 0) {
+            val todayIndex = columnIds.indexOf(board.calendar?.today?.toString())
+            if (todayIndex >= 0) lazyRowState.scrollToItem(todayIndex)
+        }
     }
     val rowFlingDecay = rememberSplineBasedDecay<Float>()
     val rowFling = remember(scrollKey, rowFlingDecay) { BoardFlingBehavior(rowFlingDecay) }
@@ -285,7 +292,8 @@ internal fun BoardScreen(
             if (board.columns.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth().backgroundInput(scrollCoordinator, scrollKey, !dragState.isDragging),
                     contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.dataview_board_no_objects), style = BodyCalloutRegular,
+                    Text(stringResource(if (board.calendar?.hasDateProperty == false)
+                        com.anytypeio.anytype.localization.R.string.dataview_calendar_choose_date else R.string.dataview_board_no_objects), style = BodyCalloutRegular,
                         color = colorResource(R.color.text_tertiary), textAlign = TextAlign.Center)
                 }
             } else {
@@ -307,7 +315,9 @@ internal fun BoardScreen(
                             // target of a dragged card, so a drop below a short column still
                             // reaches the column.
                             Column(
-                                Modifier.width(COLUMN_WIDTH).fillMaxHeight().onGloballyPositioned { coords ->
+                                Modifier.width(COLUMN_WIDTH).fillMaxHeight().then(
+                                    if (board.calendar != null) Modifier.calendarColumnDivider() else Modifier
+                                ).onGloballyPositioned { coords ->
                                     val boardCoordinates = boardCoords
                                     if (boardCoordinates != null && coords.isAttached) {
                                         dragState.columnBounds[column.id] = boardCoordinates.localBoundingBoxOf(coords)
@@ -319,6 +329,8 @@ internal fun BoardScreen(
                                 // buttons and the system bar, and reserves that strip inside.
                                 BoardColumnContent(
                                     column = column,
+                                    calendar = board.calendar != null,
+                                    isToday = board.calendar?.today?.toString() == column.id,
                                     dragState = dragState,
                                     targetColumnId = targetColumnId,
                                     boardCoordsProvider = { boardCoords },

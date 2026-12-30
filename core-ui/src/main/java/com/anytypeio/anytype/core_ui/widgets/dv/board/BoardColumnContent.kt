@@ -86,12 +86,16 @@ internal fun BoardColumnContent(
     bottomClearance: Dp = 0.dp,
     columnDrag: BoardColumnDragState? = null,
     onShiftLeft: (() -> Unit)? = null,
-    onShiftRight: (() -> Unit)? = null
+    onShiftRight: (() -> Unit)? = null,
+    calendar: Boolean = false,
+    isToday: Boolean = false
 ) {
     val isDropTarget = dragState.isDragging &&
         dragState.sourceColumnId != column.id && targetColumnId == column.id
     val background = when {
         isDropTarget -> colorResource(id = R.color.shape_secondary)
+        isToday -> colorResource(R.color.shape_secondary)
+        calendar -> colorResource(R.color.background_primary)
         column.backgroundColor != null -> light(column.backgroundColor!!)
         else -> colorResource(id = R.color.shape_tertiary)
     }
@@ -190,9 +194,10 @@ internal fun BoardColumnContent(
         // the board. A long column therefore runs edge to edge under the floating controls,
         // and its bottom content padding lets the last card scroll above them. The tint ends
         // under the last item, so a short column does not paint the strip below its content.
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .boardColumnTint(background, listState, gap = 8.dp, cornerRadius = 12.dp)
+        modifier = modifier.then(
+            if (calendar) Modifier else Modifier.clip(RoundedCornerShape(12.dp))
+                .boardColumnTint(background, listState, gap = 8.dp, cornerRadius = 12.dp)
+        )
             .boardFlingTouchObserver(columnFling)
             .then(input)
             .onGloballyPositioned { coords ->

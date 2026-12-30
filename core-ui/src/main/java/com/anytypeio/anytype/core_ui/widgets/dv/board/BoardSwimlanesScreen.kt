@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -102,7 +103,8 @@ internal fun BoardSwimlanesScreen(
     bottomContentInset: Dp,
     scrollStore: BoardScrollStore = remember { BoardScrollStore() },
     onColumnOrderChanged: (List<Id>) -> Unit = {},
-    onLaneCollapsedChanged: (Id, Boolean) -> Unit = { _, _ -> }
+    onLaneCollapsedChanged: (Id, Boolean) -> Unit = { _, _ -> },
+    todayRequest: Int = 0
 ) {
     val viewerId = board.scrollKey()
     val columnIds = remember(board.columns) { board.columns.map { it.id } }
@@ -320,6 +322,15 @@ internal fun BoardSwimlanesScreen(
                 panRestored = true
             }
         }
+        LaunchedEffect(todayRequest, board.calendar, columnIds, limit) {
+            if (todayRequest > 0) {
+                val index = columnIds.indexOf(board.calendar?.today?.toString())
+                if (index >= 0) {
+                    panOffset = (index.toLong() * stride).toFloat().coerceIn(0f, limit)
+                    panRestored = true
+                }
+            }
+        }
         val visibleColumns by remember(board.columns.size, gapPx, leadingPx, columnPx, viewportWidthPx) {
             derivedStateOf {
                 visibleBoardColumns(board.columns.size, currentPanOffset(), viewportWidthPx, columnPx, gapPx, leadingPx)
@@ -385,7 +396,9 @@ internal fun BoardSwimlanesScreen(
                                 SwimlaneColumnHeader(
                                     column, columnDrag.takeIf { board.canReorderColumns }, { boardCoordinates },
                                     boardColumnShift(columnIds, index, isRtl, board.canReorderColumns, onColumnOrderChanged),
-                                    boardColumnShift(columnIds, index, !isRtl, board.canReorderColumns, onColumnOrderChanged)
+                                    boardColumnShift(columnIds, index, !isRtl, board.canReorderColumns, onColumnOrderChanged),
+                                    board.calendar != null,
+                                    board.calendar?.today?.toString() == column.id
                                 )
                             }
                         }
@@ -411,7 +424,8 @@ internal fun BoardSwimlanesScreen(
                                     boardCoordinates = { boardCoordinates },
                                     onCardClick = onCardClick,
                                     canCreateObject = canCreateObject,
-                                    onCreateInCell = onCreateInCell
+                                    onCreateInCell = onCreateInCell,
+                                    calendar = board.calendar != null
                                 )
                             }
                         }
@@ -501,11 +515,19 @@ private fun SwimlaneColumnHeader(
     drag: BoardColumnDragState?,
     boardCoordinates: () -> LayoutCoordinates?,
     onShiftLeft: (() -> Unit)?,
-    onShiftRight: (() -> Unit)?
+    onShiftRight: (() -> Unit)?,
+    calendar: Boolean,
+    isToday: Boolean
 ) {
+    val background = when {
+        isToday -> colorResource(R.color.shape_secondary)
+        calendar -> colorResource(R.color.background_primary)
+        else -> column.backgroundColor?.let { light(it) } ?: colorResource(R.color.shape_tertiary)
+    }
     Row(
-        Modifier.width(COLUMN_WIDTH).clip(RoundedCornerShape(8.dp))
-            .background(column.backgroundColor?.let { light(it) } ?: colorResource(R.color.shape_tertiary))
+        Modifier.width(COLUMN_WIDTH)
+            .then(if (calendar) Modifier.calendarColumnDivider() else Modifier.clip(RoundedCornerShape(8.dp)))
+            .background(background)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -556,7 +578,8 @@ private fun SwimlaneCells(
     boardCoordinates: () -> LayoutCoordinates?,
     onCardClick: (Id) -> Unit,
     canCreateObject: Boolean,
-    onCreateInCell: (Id, Id?) -> Unit
+    onCreateInCell: (Id, Id?) -> Unit,
+    calendar: Boolean
 ) {
     val occupiedIndices = remember(lane.cells.keys, columnIndices) {
         lane.cells.keys.mapNotNull(columnIndices::get)
@@ -584,11 +607,14 @@ private fun SwimlaneCells(
             val tint = when {
                 hoveredCell == address.key && dragState.sourceColumnId != address.key ->
                     colorResource(R.color.shape_secondary)
+                calendar -> Color.Transparent
                 column.backgroundColor != null -> light(column.backgroundColor!!)
                 else -> colorResource(R.color.shape_tertiary)
             }
             Box(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(tint)
+                Modifier.fillMaxSize()
+                    .then(if (calendar) Modifier.calendarColumnDivider() else Modifier.clip(RoundedCornerShape(12.dp)))
+                    .background(tint)
                     .onGloballyPositioned { coordinates ->
                         val owner = boardCoordinates()
                         if (owner?.isAttached == true) {

@@ -34,7 +34,8 @@ data class ViewerLayoutWidgetUi(
     val showLaneByMenu: Boolean = false,
     val canSwapBoardAxes: Boolean = false,
     val cardColorByItems: List<State.GroupBy> = emptyList(),
-    val showCardColorByMenu: Boolean = false
+    val showCardColorByMenu: Boolean = false,
+    val showCalendarWeekends: Boolean = true
 ) {
 
     fun dismiss() = copy(showWidget = false)
@@ -126,6 +127,7 @@ data class ViewerLayoutWidgetUi(
         data class ImagePreviewUpdate(val item: State.ImagePreview) : Action()
         data class Type(val type: DVViewerType) : Action()
         data class ColorColumns(val toggled: Boolean) : Action()
+        data class CalendarWeekends(val toggled: Boolean) : Action()
         data object GroupByMenu : Action()
         data class GroupByUpdate(val item: State.GroupBy) : Action()
         data object LaneByMenu : Action()
@@ -140,7 +142,8 @@ suspend fun ViewerLayoutWidgetUi.updateState(
     viewer: DVViewer,
     storeOfRelations: StoreOfRelations,
     relationLinks: List<RelationLink>,
-    boardAxes: BoardAxes? = null
+    boardAxes: BoardAxes? = null,
+    showCalendarWeekends: Boolean = true
 ): ViewerLayoutWidgetUi {
     val cardSize = when (viewer.cardSize) {
         Block.Content.DataView.Viewer.Size.SMALL -> ViewerLayoutWidgetUi.State.CardSize.Small
@@ -163,7 +166,15 @@ suspend fun ViewerLayoutWidgetUi.updateState(
         groupBackgroundColors = ViewerLayoutWidgetUi.State.Toggle.ColorColumns(
             viewer.groupBackgroundColors
         ),
-        groupByItems = groups,
+        groupByItems = if (viewer.type == DVViewerType.CALENDAR) {
+            relationLinks.filter { it.format == RelationFormat.DATE }
+                .mapNotNull { storeOfRelations.getByKey(it.key) }
+                .filter { it.isValidToUse }
+                .map { ViewerLayoutWidgetUi.State.GroupBy(
+                    RelationKey(it.key), it.name.orEmpty(), it.format ?: RelationFormat.DATE, it.key == columnKey
+                ) }
+        } else groups,
+        showCalendarWeekends = showCalendarWeekends,
         laneByItems = groups.filter { it.format in BOARD_LANE_FORMATS && it.relationKey.key != columnKey }
             .map { it.copy(isChecked = it.relationKey.key == boardAxes?.lane?.key) },
         canSwapBoardAxes = boardAxes?.canSwap == true,

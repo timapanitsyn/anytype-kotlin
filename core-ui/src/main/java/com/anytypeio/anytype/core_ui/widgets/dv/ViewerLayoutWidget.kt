@@ -164,6 +164,7 @@ private fun ViewerLayoutContent(
         )
         val isGallery = currentState.layoutType == DVViewerType.GALLERY
         val isBoard = currentState.layoutType == DVViewerType.BOARD
+        val isCalendar = currentState.layoutType == DVViewerType.CALENDAR
 
         if (isGallery) {
             Divider()
@@ -203,11 +204,13 @@ private fun ViewerLayoutContent(
         // Kanban-only rows. Gated on kanbanEnabled too (not just BOARD), so a Board viewer
         // synced from desktop while the experimental flag is off doesn't expose grouping
         // controls for a board that won't render on mobile — consistent with the type picker.
-        if (isBoard && currentState.kanbanEnabled) {
+        if (isCalendar || isBoard && currentState.kanbanEnabled) {
             Divider()
             ColumnItem(
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp),
-                title = stringResource(id = R.string.group_by),
+                title = stringResource(if (isCalendar) {
+                    com.anytypeio.anytype.localization.R.string.dataview_calendar_date_property
+                } else R.string.group_by),
                 value = currentState.groupByItems
                     .firstOrNull { it.isChecked }?.name
                     ?: stringResource(id = R.string.none),
@@ -250,11 +253,19 @@ private fun ViewerLayoutContent(
                 arrow = painterResource(id = R.drawable.ic_arrow_disclosure_18)
             )
             Divider()
-            LayoutSwitcherItem(
-                text = stringResource(id = R.string.color_columns),
-                checked = currentState.groupBackgroundColors.toggled,
-                onCheckedChanged = { action(ViewerLayoutWidgetUi.Action.ColorColumns(it)) }
-            )
+            if (isCalendar) {
+                LayoutSwitcherItem(
+                    text = stringResource(com.anytypeio.anytype.localization.R.string.dataview_calendar_show_weekends),
+                    checked = currentState.showCalendarWeekends,
+                    onCheckedChanged = { action(ViewerLayoutWidgetUi.Action.CalendarWeekends(it)) }
+                )
+            } else {
+                LayoutSwitcherItem(
+                    text = stringResource(id = R.string.color_columns),
+                    checked = currentState.groupBackgroundColors.toggled,
+                    onCheckedChanged = { action(ViewerLayoutWidgetUi.Action.ColorColumns(it)) }
+                )
+            }
         }
     }
 }
@@ -383,29 +394,18 @@ fun LayoutIcons(uiState: ViewerLayoutWidgetUi, action: (ViewerLayoutWidgetUi.Act
                 contentDescription = stringResource(id = R.string.view_kanban),
                 click = { action(ViewerLayoutWidgetUi.Action.Type(DVViewerType.BOARD)) }
             )
-            LayoutIcon(
-                modifier = itemModifier
-                    .padding(top = 8.dp)
-                    .alpha(0F),
-                uiState = uiState,
-                layoutType = DVViewerType.BOARD,
-                imageResourceSelected = R.drawable.ic_layout_kanban_selected,
-                imageResource = R.drawable.ic_layout_kanban,
-                contentDescription = "",
-                click = { }
-            )
-            LayoutIcon(
-                modifier = itemModifier
-                    .padding(top = 8.dp)
-                    .alpha(0F),
-                uiState = uiState,
-                layoutType = DVViewerType.BOARD,
-                imageResourceSelected = R.drawable.ic_layout_kanban_selected,
-                imageResource = R.drawable.ic_layout_kanban,
-                contentDescription = "",
-                click = { }
-            )
         }
+        LayoutIcon(
+            modifier = itemModifier.padding(top = 8.dp),
+            uiState = uiState,
+            layoutType = DVViewerType.CALENDAR,
+            imageResourceSelected = R.drawable.ic_calendar_24,
+            imageResource = R.drawable.ic_calendar_24,
+            contentDescription = stringResource(com.anytypeio.anytype.localization.R.string.dataview_calendar_week),
+            click = { action(ViewerLayoutWidgetUi.Action.Type(DVViewerType.CALENDAR)) }
+        )
+        Spacer(itemModifier)
+        if (!uiState.kanbanEnabled) Spacer(itemModifier)
     }
 }
 

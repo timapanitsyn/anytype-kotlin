@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AttributeSet
 import android.os.Bundle
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -45,6 +46,9 @@ class BoardViewWidget @JvmOverloads constructor(
     /** Null in embedded mode: the external header receives the single View interop stream. */
     var scrollCoordinator: DataviewScrollCoordinator? by mutableStateOf(null)
 
+    var onWeekNavigate: (Int) -> Unit = {}
+    private var todayRequest by mutableIntStateOf(0)
+
     var onCardClick: (Id) -> Unit = {}
     var onCardMoved: (cardId: Id, sourceColumnId: String, targetColumnId: String, targetOrderedIds: List<Id>?) -> Unit =
         { _, _, _, _ -> }
@@ -68,44 +72,55 @@ class BoardViewWidget @JvmOverloads constructor(
         // tracking sees physical pointer movement. Only this finite inner viewport moves.
         // The board keeps the full height: the bottom strip still scrolls the board, and
         // [BoardScreen] reserves that strip inside each column instead.
-        Box(Modifier.fillMaxSize().padding(top = with(LocalDensity.current) { viewportInsetPixels.toDp() })) {
+        Column(Modifier.fillMaxSize().padding(top = with(LocalDensity.current) { viewportInsetPixels.toDp() })) {
             boardState?.let { current ->
                 val bottomInset = with(LocalDensity.current) { bottomContentInsetPixels.toDp() }
-                key(current.scrollKey()) {
-                    if (current.laneGroupingKey != null) {
-                        BoardSwimlanesScreen(
-                            board = current,
-                            onCardClick = onCardClick,
-                            onCardMovedBetweenCells = onCardMovedBetweenCells,
-                            onColumnLoadMore = onColumnLoadMore,
-                            canCreateObject = canCreateObject,
-                            onCreateInCell = onCreateInCell,
-                            onColumnOrderChanged = onColumnOrderChanged,
-                            onLaneCollapsedChanged = onLaneCollapsedChanged,
-                            coordinator = scrollCoordinator,
-                            scrollStore = scrollStore,
-                            registerDragCancellation = { cancelActiveDrag = it },
-                            registerDragValidation = { validateActiveDrag = it },
-                            bottomContentInset = bottomInset
-                        )
-                    } else {
-                        BoardScreen(
-                            board = current,
-                            onCardClick = onCardClick,
-                            onCardMoved = onCardMoved,
-                            onCardMovedBetweenCells = onCardMovedBetweenCells,
-                            onCardReordered = onCardReordered,
-                            onColumnLoadMore = onColumnLoadMore,
-                            canCreateObject = canCreateObject,
-                            onCreateInColumn = onCreateInColumn,
-                            onCreateInCell = onCreateInCell,
-                            onColumnOrderChanged = onColumnOrderChanged,
-                            scrollCoordinator = scrollCoordinator,
-                            scrollStore = scrollStore,
-                            bottomContentInset = bottomInset,
-                            registerDragCancellation = { cancelActiveDrag = it },
-                            registerDragValidation = { validateActiveDrag = it }
-                        )
+                current.calendar?.let { week ->
+                    CalendarWeekToolbar(week) { direction ->
+                        cancelDrag()
+                        todayRequest = if (direction == 0) todayRequest + 1 else 0
+                        onWeekNavigate(direction)
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    key(current.scrollKey()) {
+                        if (current.laneGroupingKey != null) {
+                            BoardSwimlanesScreen(
+                                board = current,
+                                onCardClick = onCardClick,
+                                onCardMovedBetweenCells = onCardMovedBetweenCells,
+                                onColumnLoadMore = onColumnLoadMore,
+                                canCreateObject = canCreateObject && current.calendar?.canSetDate != false,
+                                onCreateInCell = onCreateInCell,
+                                onColumnOrderChanged = onColumnOrderChanged,
+                                onLaneCollapsedChanged = onLaneCollapsedChanged,
+                                coordinator = scrollCoordinator,
+                                scrollStore = scrollStore,
+                                registerDragCancellation = { cancelActiveDrag = it },
+                                registerDragValidation = { validateActiveDrag = it },
+                                todayRequest = todayRequest,
+                                bottomContentInset = bottomInset
+                            )
+                        } else {
+                            BoardScreen(
+                                board = current,
+                                onCardClick = onCardClick,
+                                onCardMoved = onCardMoved,
+                                onCardMovedBetweenCells = onCardMovedBetweenCells,
+                                onCardReordered = onCardReordered,
+                                onColumnLoadMore = onColumnLoadMore,
+                                canCreateObject = canCreateObject && current.calendar?.canSetDate != false,
+                                onCreateInColumn = onCreateInColumn,
+                                onCreateInCell = onCreateInCell,
+                                onColumnOrderChanged = onColumnOrderChanged,
+                                scrollCoordinator = scrollCoordinator,
+                                scrollStore = scrollStore,
+                                todayRequest = todayRequest,
+                                bottomContentInset = bottomInset,
+                                registerDragCancellation = { cancelActiveDrag = it },
+                                registerDragValidation = { validateActiveDrag = it }
+                            )
+                        }
                     }
                 }
             }
@@ -140,6 +155,7 @@ class BoardViewWidget @JvmOverloads constructor(
         cancelDrag()
         scrollStore.capture()
         scrollCoordinator?.cancel()
+        todayRequest = 0
         this.boardState = null
     }
 

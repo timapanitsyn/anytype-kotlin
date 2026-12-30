@@ -441,7 +441,8 @@ fun Block.Content.DataView.Filter.toMiddlewareModel(): MDVFilter =
         quickOption = quickOption.toMiddlewareModel(),
         value_ = value.validate(),
         format = relationFormat?.toMiddlewareModel() ?: RelationFormat.longtext,
-        nestedFilters = nestedFilters.map { it.toMiddlewareModel() }
+        nestedFilters = nestedFilters.map { it.toMiddlewareModel() },
+        includeTime = includeTime
     )
 
 fun Any?.validate() : Any? {

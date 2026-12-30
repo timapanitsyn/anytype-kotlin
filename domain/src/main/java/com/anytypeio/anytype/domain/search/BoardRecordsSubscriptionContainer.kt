@@ -111,7 +111,7 @@ class BoardRecordsSubscriptionContainer(
             space = params.space,
             subscription = column.subscription,
             sorts = params.sorts.distinct(),
-            filters = (params.baseFilters + column.filter).distinct(),
+            filters = (params.baseFilters + column.filters).distinct(),
             keys = params.keys.distinct(),
             source = params.source,
             offset = 0,
@@ -205,8 +205,11 @@ class BoardRecordsSubscriptionContainer(
     data class Column(
         val subscription: Id,
         val columnId: Id,
-        val filter: DVFilter
-    )
+        val filters: List<DVFilter>
+    ) {
+        constructor(subscription: Id, columnId: Id, filter: DVFilter) :
+            this(subscription, columnId, listOf(filter))
+    }
 
     data class Params(
         val space: SpaceId,

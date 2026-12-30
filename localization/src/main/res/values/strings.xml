@@ -2648,4 +2648,12 @@
     <string name="search_v2_recently_created">Recently created</string>
     <string name="search_v2_filter_by">Filter by %1$s</string>
 
+    <string name="dataview_calendar_today">Today</string>
+    <string name="dataview_calendar_previous_week">Previous week</string>
+    <string name="dataview_calendar_next_week">Next week</string>
+    <string name="dataview_calendar_undated">No date</string>
+    <string name="dataview_calendar_choose_date">Choose a date property in view settings</string>
+    <string name="dataview_calendar_date_property">Date property</string>
+    <string name="dataview_calendar_show_weekends">Show weekends</string>
+    <string name="dataview_calendar_week">Week</string>
 </resources>
