@@ -97,8 +97,11 @@ sealed class SetOrCollectionHeaderState {
     data class Default(
         val title: BlockView.Title.Basic,
         val description: Description,
-        val isReadOnlyMode: Boolean = false
+        val isReadOnlyMode: Boolean = false,
+        val inlineParent: InlineParent? = null
     ) : SetOrCollectionHeaderState()
+
+    data class InlineParent(val name: String?)
 
     sealed class Description {
         object None: Description()

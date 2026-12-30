@@ -11,6 +11,7 @@ import com.anytypeio.anytype.core_models.RelationFormat
 import com.anytypeio.anytype.core_models.Relations
 import com.anytypeio.anytype.core_models.StubDataView
 import com.anytypeio.anytype.core_models.StubDataViewView
+import com.anytypeio.anytype.core_models.StubHeader
 import com.anytypeio.anytype.core_models.StubRelationObject
 import com.anytypeio.anytype.core_models.StubTitle
 import com.anytypeio.anytype.core_models.primitives.SpaceId
@@ -22,6 +23,7 @@ import com.anytypeio.anytype.presentation.sets.state.ObjectState
 import com.anytypeio.anytype.test_utils.MockDataFactory
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -37,7 +39,8 @@ class InlineDataViewTest {
     private val page = MockDataFactory.randomUuid()
     private val target = MockDataFactory.randomUuid()
     private val belongsTo = MockDataFactory.randomUuid()
-    private val title = StubTitle()
+    private val title = StubTitle(text = "Sprint 01")
+    private val pageHeader = StubHeader(children = listOf(title.id))
 
     private val thisObjectFilter = DVFilter(
         relation = belongsTo,
@@ -60,14 +63,16 @@ class InlineDataViewTest {
         Event.Command.ShowObject(
             context = page,
             root = page,
-            blocks = listOf(title, otherInline, inline),
+            blocks = listOf(pageHeader, title, otherInline, inline),
             details = mapOf(
                 page to mapOf(
                     Relations.ID to page,
+                    Relations.NAME to "Delivery plan",
                     Relations.LAYOUT to ObjectType.Layout.BASIC.code.toDouble()
                 ),
                 target to mapOf(
                     Relations.ID to target,
+                    Relations.NAME to "Tasks",
                     Relations.LAYOUT to targetLayout.code.toDouble(),
                     Relations.SET_OF to setOf
                 )
@@ -185,6 +190,65 @@ class InlineDataViewTest {
             actual = state.filterOutDeletedAndMissingObjects(state.getSetOfValue(ctx = page))
         )
     }
+
+    //endregion
+
+    //region header
+
+    @Test
+    fun `expanded inline header identifies the page separately from the query`() = runTest {
+        val state = assertIs<ObjectState.DataView.Set>(reduce(inline.id, showPage(ObjectType.Layout.SET)))
+        val header = state.testHeader()
+
+        assertEquals("Tasks", header.title.text)
+        assertEquals("Delivery plan", header.inlineParent?.name)
+    }
+
+    @Test
+    fun `inline header falls back to page title text when the name detail is missing`() = runTest {
+        val event = showPage(ObjectType.Layout.SET)
+        val withoutName = event.details + (page to (event.details.getValue(page) - Relations.NAME))
+        val state = assertIs<ObjectState.DataView.Set>(reduce(inline.id, event.copy(details = withoutName)))
+
+        assertEquals("Sprint 01", state.testHeader().inlineParent?.name)
+    }
+
+    @Test
+    fun `inline collection header has no raw id fallback for an unnamed page`() = runTest {
+        val event = showPage(ObjectType.Layout.COLLECTION)
+        val withoutName = event.details + (page to (event.details.getValue(page) - Relations.NAME))
+        val collection = inline.copy(content = (inline.content as DV).copy(isCollection = true))
+        val state = assertIs<ObjectState.DataView.Collection>(reduce(
+            collection.id,
+            event.copy(
+                blocks = listOf(pageHeader, StubTitle(id = title.id, text = ""), collection),
+                details = withoutName
+            )
+        ))
+
+        assertEquals(SetOrCollectionHeaderState.InlineParent(null), state.testHeader().inlineParent)
+    }
+
+    @Test
+    fun `a standalone dataview header has no inline label`() = runTest {
+        val event = showPage(ObjectType.Layout.SET)
+        val state = assertIs<ObjectState.DataView.Set>(
+            reduce(null, event.copy(context = target, root = target, blocks = listOf(pageHeader, title, inline)))
+        )
+        val header = state.testHeader()
+
+        assertEquals("Tasks", header.title.text)
+        assertNull(header.inlineParent)
+    }
+
+    private suspend fun ObjectState.DataView.testHeader() = assertIs<SetOrCollectionHeaderState.Default>(
+        header(
+            ctx = sourceObjectId,
+            urlBuilder = mock(),
+            coverImageHashProvider = mock(),
+            storeOfObjectTypes = mock()
+        )
+    )
 
     //endregion
 

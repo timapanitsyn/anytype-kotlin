@@ -1565,6 +1565,19 @@ open class ObjectSetFragment :
         binding.topToolbar.title.text =
             header.title.text.ifBlank { getString(R.string.untitled) }
 
+        binding.objectHeader.tvInlineParent.apply {
+            val parent = header.inlineParent
+            if (parent != null) {
+                text = getString(
+                    R.string.dataview_inline_parent,
+                    parent.name ?: getString(R.string.untitled)
+                )
+                visible()
+            } else {
+                gone()
+            }
+        }
+
         // Mirror the body header icon into the top-bar pill so the user has a
         // persistent, visually anchored tap target for the widget overlay.
         // The resolved icon already includes the object-type fallback when no

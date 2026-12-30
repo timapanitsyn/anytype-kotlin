@@ -83,7 +83,14 @@ suspend fun ObjectState.DataView.header(
             } else {
                 SetOrCollectionHeaderState.Description.None
             },
-            isReadOnlyMode = isReadOnlyMode
+            isReadOnlyMode = isReadOnlyMode,
+            inlineParent = if (isInline) {
+                val name = details.getObject(root)?.name?.takeIf { it.isNotBlank() }
+                    ?: (title.content as? Block.Content.Text)?.text?.takeIf { it.isNotBlank() }
+                SetOrCollectionHeaderState.InlineParent(name)
+            } else {
+                null
+            }
         )
     } else {
         return SetOrCollectionHeaderState.None

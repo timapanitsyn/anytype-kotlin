@@ -2656,4 +2656,5 @@
     <string name="dataview_calendar_date_property">Date property</string>
     <string name="dataview_calendar_show_weekends">Show weekends</string>
     <string name="dataview_calendar_week">Week</string>
+    <string name="dataview_inline_parent">Inline · %1$s</string>
 </resources>
