@@ -1569,7 +1569,7 @@ open class ObjectSetFragment :
             val parent = header.inlineParent
             if (parent != null) {
                 text = getString(
-                    R.string.dataview_inline_parent,
+                    com.anytypeio.anytype.localization.R.string.dataview_inline_parent,
                     parent.name ?: getString(R.string.untitled)
                 )
                 visible()
@@ -1638,7 +1638,7 @@ open class ObjectSetFragment :
     private fun setupHeaderMargins(header: SetOrCollectionHeaderState.Default) {
         when {
             header.title.emoji != null -> {
-                title.updateLayoutParams<LinearLayout.LayoutParams> {
+                binding.objectHeader.dataviewHeading.updateLayoutParams<LinearLayout.LayoutParams> {
                     topMargin = dimen(R.dimen.dp_12)
                 }
                 binding.objectHeader.docEmojiIconContainer.updateLayoutParams<FrameLayout.LayoutParams> {
@@ -1647,7 +1647,7 @@ open class ObjectSetFragment :
                 }
             }
             header.title.image != null -> {
-                title.updateLayoutParams<LinearLayout.LayoutParams> {
+                binding.objectHeader.dataviewHeading.updateLayoutParams<LinearLayout.LayoutParams> {
                     topMargin = dimen(R.dimen.dp_10)
                 }
                 binding.objectHeader.imageIcon.updateLayoutParams<FrameLayout.LayoutParams> {
@@ -1656,7 +1656,7 @@ open class ObjectSetFragment :
                 }
             }
             else -> {
-                title.updateLayoutParams<LinearLayout.LayoutParams> {
+                binding.objectHeader.dataviewHeading.updateLayoutParams<LinearLayout.LayoutParams> {
                     topMargin =
                         if (!header.title.hasCover) dimen(R.dimen.dp_32) else dimen(R.dimen.dp_10)
                 }
