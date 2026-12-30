@@ -1,5 +1,6 @@
 package com.anytypeio.anytype.ui.discussions
 
+import android.app.Instrumentation
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
@@ -153,16 +154,17 @@ class DiscussionsScreenshotTest {
     fun captureQuickReply() = withFixture { scenario ->
         awaitText(DiscussionsFixture.taskUpdate)
         clickText("Ответить")
-        val field = awaitDraft("")
-        val initialBounds = Rect().also(field::getBoundsInScreen)
-        assertTrue("The quick reply field accepts pasted newlines", field.performAction(
-            AccessibilityNodeInfo.ACTION_SET_TEXT,
-            Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, QUICK_REPLY_DRAFT) }
-        ))
-        val multilineBounds = Rect().also(awaitDraft(QUICK_REPLY_DRAFT)::getBoundsInScreen)
-        assertTrue("The field must grow for a second line", multilineBounds.height() > initialBounds.height())
-        awaitText("Убрать цитату")
+        val firstLine = QUICK_REPLY_DRAFT.substringBefore('\n')
+        setDraft(awaitDraft(""), firstLine)
+        awaitDraft(firstLine)
+        settleScreenshotUi(InstrumentationRegistry.getInstrumentation())
+        val singleLineField = awaitDraft(firstLine)
+        val singleLineSpan = awaitComposerSpan()
+
+        setDraft(singleLineField, QUICK_REPLY_DRAFT)
+        awaitDraft(QUICK_REPLY_DRAFT)
         capture("discussions-04-reply.png")
+        awaitComposerSpan(tallerThan = singleLineSpan)
 
         clickText("Убрать цитату")
         awaitDraft(QUICK_REPLY_DRAFT)
@@ -260,14 +262,33 @@ class DiscussionsScreenshotTest {
         }
     }
 
-    private fun capture(name: String) = captureDiscussionScreenshot(name) {
-        it.uiAutomation.waitForIdle(150, 3_000)
+    private fun capture(name: String) = captureDiscussionScreenshot(name, ::settleScreenshotUi)
+
+    private fun settleScreenshotUi(instrumentation: Instrumentation) {
+        instrumentation.waitForIdleSync()
+        instrumentation.uiAutomation.waitForIdle(150, 3_000)
     }
 
     private fun clickText(text: String) = clickScreenshotNode(awaitText(text), text)
 
-    private fun awaitDraft(text: String) = awaitScreenshotNode("quick reply draft '$text'", 8_000) {
+    private fun awaitDraft(text: String) = awaitScreenshotNode("editable quick reply draft '$text'", 8_000) {
         it.isEditable && it.text?.toString().orEmpty() == text
+    }
+
+    private fun awaitComposerSpan(tallerThan: Int = 0): Int {
+        // The send button aligns to the row's bottom. Measure from the fixed quote above it so
+        // IME panning and the text field's minimum accessibility hit area do not affect the result.
+        val quoteCenter = Rect().also(awaitText("Убрать цитату")::getBoundsInScreen).centerY()
+        val send = awaitScreenshotNode("quick reply composer span above $tallerThan px", 8_000) { node ->
+            node.contentDescription?.toString() == "Отправить" &&
+                Rect().also(node::getBoundsInScreen).centerY() - quoteCenter > tallerThan
+        }
+        return Rect().also(send::getBoundsInScreen).centerY() - quoteCenter
+    }
+
+    private fun setDraft(field: AccessibilityNodeInfo, text: String) {
+        val arguments = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        assertTrue("The editable quick reply accepts '$text'", field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments))
     }
 
     private fun touchBounds(label: String, minimumTarget: Int): Rect {
