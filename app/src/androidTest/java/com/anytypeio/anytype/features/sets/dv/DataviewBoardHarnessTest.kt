@@ -172,7 +172,7 @@ class DataviewBoardHarnessTest {
         }
 
         textBounds("Runtime card brief")
-        val firstColumn = textBounds("Project B")
+        val initialColumn = textBounds("Project B")
         tapText(fixture, "Team A")
         await(scenario) { it.model.collapsedLaneIds == setOf("team-a") }
 
@@ -180,11 +180,14 @@ class DataviewBoardHarnessTest {
             val y = textBounds("Project B").centerY().toFloat()
             perform("pan the swimlane columns", fixture) { ui, view ->
                 val bounds = checkDataviewMain { Rect().also { assertTrue(view.getGlobalVisibleRect(it)) } }
-                val start = bounds.left + bounds.width() * (if (toEnd) .9f else .1f)
-                val dx = bounds.width() * (if (toEnd) -.8f else .8f)
-                pointer(ui, start, y, hold = false, dy = 0f, dx = dx, beforeRelease = {
-                    ui.loopMainThreadForAtLeast(150)
-                })
+                val left = bounds.left + bounds.width() * .15f
+                val right = bounds.left + bounds.width() * .9f
+                GeneralSwipeAction(
+                    Swipe.SLOW,
+                    { floatArrayOf(if (toEnd) right else left, y) },
+                    { floatArrayOf(if (toEnd) left else right, y) },
+                    Press.FINGER
+                ).perform(ui, view)
             }
         }
 
@@ -201,8 +204,7 @@ class DataviewBoardHarnessTest {
         }
 
         panColumns(toEnd = true)
-        val pannedColumn = textBounds("Project B")
-        assertTrue("Horizontal setup must pan the columns", pannedColumn.left < firstColumn.left)
+        val pannedColumn = textBounds("Project B") { it.left < initialColumn.left }
         scrollLanes(toEnd = true)
         assertNull("Vertical setup must scroll beyond the first lane", visibleTextBounds("Team A"))
         val boardMiddle = checkDataviewMain {
@@ -225,6 +227,7 @@ class DataviewBoardHarnessTest {
         textBounds("Project B") { it.left == pannedColumn.left }
         textBounds(visibleCard) { it.top == cardAtViewport.top }
         panColumns(toEnd = false)
+        textBounds("Project B") { it.left == initialColumn.left }
         scrollLanes(toEnd = false)
         textBounds("Team A")
         assertNull("The first lane must still be collapsed on return", visibleTextBounds("Runtime card brief"))
