@@ -44,7 +44,7 @@ fun BoardCardItem(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(colorResource(id = R.color.background_primary))
+            .background(card.backgroundColor?.let { light(it) } ?: colorResource(R.color.background_primary))
             .clickable(onClick = onClick)
             .padding(12.dp)
     ) {

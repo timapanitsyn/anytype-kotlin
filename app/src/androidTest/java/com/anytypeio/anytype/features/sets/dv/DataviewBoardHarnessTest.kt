@@ -253,24 +253,8 @@ class DataviewBoardHarnessTest {
                     index * fixture.px(292) + it.getInt("offset") + if (index > 0) fixture.px(16) else 0
                 }
             }
-            fun flingTravel(): Int {
-                val downTime = SystemClock.uptimeMillis()
-                fun inject(action: Int, nextX: Float) {
-                    val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, nextX, y, 0)
-                    try { assertTrue(ui.injectMotionEvent(event)) } finally { event.recycle() }
-                }
-                inject(MotionEvent.ACTION_DOWN, x)
-                repeat(6) { step ->
-                    ui.loopMainThreadForAtLeast(16)
-                    inject(MotionEvent.ACTION_MOVE, x - fixture.px(100) * (step + 1) / 6f)
-                }
-                inject(MotionEvent.ACTION_UP, x - fixture.px(100))
-                val start = position()
-                ui.loopMainThreadForAtLeast(80)
-                return position() - start
-            }
-            val first = flingTravel()
-            val second = flingTravel()
+            val first = flingTravel(ui, x, y, dx = -fixture.px(100).toFloat(), position = ::position)
+            val second = flingTravel(ui, x, y, dx = -fixture.px(100).toFloat(), position = ::position)
             assertTrue("First horizontal swipe must fling: $first", first > fixture.px(10))
             assertTrue("Repeated horizontal swipe must accelerate, first=$first second=$second", second > first * 1.15f)
             assertEquals(fixture.host.coordinator.range, fixture.host.coordinator.offset, 0f)
@@ -290,28 +274,42 @@ class DataviewBoardHarnessTest {
             fun position(): Int = checkDataviewMain {
                 requireNotNull(fixture.anchor()).let { it.getInt("index") * pitch + it.getInt("offset") }
             }
-            fun flingTravel(): Int {
-                val downTime = SystemClock.uptimeMillis()
-                fun inject(action: Int, nextY: Float) {
-                    val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, nextY, 0)
-                    try { assertTrue(ui.injectMotionEvent(event)) } finally { event.recycle() }
-                }
-                inject(MotionEvent.ACTION_DOWN, y)
-                repeat(6) { step ->
-                    ui.loopMainThreadForAtLeast(16)
-                    inject(MotionEvent.ACTION_MOVE, y - fixture.px(100) * (step + 1) / 6f)
-                }
-                inject(MotionEvent.ACTION_UP, y - fixture.px(100))
-                val start = position()
-                ui.loopMainThreadForAtLeast(80)
-                return position() - start
-            }
-            val first = flingTravel()
-            val second = flingTravel()
+            val first = flingTravel(ui, x, y, dy = -fixture.px(100).toFloat(), position = ::position)
+            val second = flingTravel(ui, x, y, dy = -fixture.px(100).toFloat(), position = ::position)
             assertTrue("First swipe must fling: $first", first > fixture.px(10))
             assertTrue("Repeated swipe must accelerate, first=$first second=$second", second > first * 1.15f)
             assertEquals(0, fixture.persistedMoves)
         }
+    }
+
+    private fun flingTravel(
+        ui: UiController,
+        x: Float,
+        y: Float,
+        dx: Float = 0f,
+        dy: Float = 0f,
+        position: () -> Int
+    ): Int {
+        val downTime = SystemClock.uptimeMillis()
+        fun inject(action: Int, elapsed: Long, fraction: Float) {
+            val eventTime = downTime + elapsed
+            val delay = eventTime - SystemClock.uptimeMillis()
+            if (delay > 0) ui.loopMainThreadForAtLeast(delay)
+            // Injected events keep a stable sample period even on a busy emulator.
+            val event = MotionEvent.obtain(downTime, eventTime, action, x + dx * fraction, y + dy * fraction, 0)
+            try { assertTrue(ui.injectMotionEvent(event)) } finally { event.recycle() }
+        }
+        inject(MotionEvent.ACTION_DOWN, 0, 0f)
+        for (sample in 1..6) {
+            inject(MotionEvent.ACTION_MOVE, 16L * sample, sample / 6f)
+        }
+        // Let the last batched MOVE reach Compose and sample the drag endpoint before UP
+        // can start the fling. The fixed UP timestamp preserves the velocity of the sweep.
+        ui.loopMainThreadForAtLeast(20)
+        val start = position()
+        inject(MotionEvent.ACTION_UP, 104, 1f)
+        ui.loopMainThreadForAtLeast(80)
+        return position() - start
     }
 
     @Test fun labelLongHoldThenSwipeStillScrolls() = nonCardHoldScroll("label", count = 100)

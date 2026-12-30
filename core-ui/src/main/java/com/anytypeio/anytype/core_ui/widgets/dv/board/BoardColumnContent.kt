@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +44,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.anytypeio.anytype.core_models.Id
@@ -54,8 +52,6 @@ import com.anytypeio.anytype.core_ui.R
 import com.anytypeio.anytype.core_ui.extensions.light
 import com.anytypeio.anytype.core_ui.foundation.noRippleThrottledClickable
 import com.anytypeio.anytype.core_ui.views.ButtonSize
-import com.anytypeio.anytype.core_ui.views.Caption1Regular
-import com.anytypeio.anytype.core_ui.views.Title2
 import com.anytypeio.anytype.core_ui.views.animations.DotsLoadingIndicator
 import com.anytypeio.anytype.core_ui.views.animations.FadeAnimationSpecs
 import com.anytypeio.anytype.presentation.sets.model.Viewer
@@ -87,7 +83,10 @@ internal fun BoardColumnContent(
     coordinator: DataviewScrollCoordinator? = null,
     scrollStore: BoardScrollStore? = null,
     /** The strip at the bottom of the board that the floating controls and the system bar cover. */
-    bottomClearance: Dp = 0.dp
+    bottomClearance: Dp = 0.dp,
+    columnDrag: BoardColumnDragState? = null,
+    onShiftLeft: (() -> Unit)? = null,
+    onShiftRight: (() -> Unit)? = null
 ) {
     val isDropTarget = dragState.isDragging &&
         dragState.sourceColumnId != column.id && targetColumnId == column.id
@@ -203,7 +202,7 @@ internal fun BoardColumnContent(
                     updateViewport()
                 }
             },
-        userScrollEnabled = !dragState.isDragging,
+        userScrollEnabled = !dragState.isDragging && columnDrag?.source == null,
         flingBehavior = columnFling,
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 8.dp + bottomClearance),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -226,19 +225,7 @@ internal fun BoardColumnContent(
                     .padding(top = 8.dp)
                     .padding(horizontal = 4.dp, vertical = 4.dp)
             ) {
-                BoardGroupIcon(column.icon, column.color)
-                Text(
-                    text = column.label,
-                    style = Title2,
-                    color = colorResource(id = R.color.text_primary),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                if (column.hasLoadedRecords) {
-                    Text("${column.count}", style = Caption1Regular, color = colorResource(id = R.color.text_secondary))
-                }
+                BoardColumnHeaderContent(column, columnDrag, boardCoordsProvider, onShiftLeft, onShiftRight)
             }
         }
         items(column.cards, key = { "$BOARD_CARD_KEY_PREFIX${it.objectId}" }, contentType = { "card" }) { card ->

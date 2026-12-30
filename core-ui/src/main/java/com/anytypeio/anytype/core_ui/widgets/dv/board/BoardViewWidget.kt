@@ -54,6 +54,8 @@ class BoardViewWidget @JvmOverloads constructor(
     var onCardReordered: (columnId: String, orderedCardIds: List<Id>) -> Unit = { _, _ -> }
     var onColumnLoadMore: (columnId: String) -> Unit = {}
     var onCreateInColumn: (String) -> Unit = {}
+    var onColumnOrderChanged: (List<Id>) -> Unit = {}
+    var onLaneCollapsedChanged: (Id, Boolean) -> Unit = { _, _ -> }
 
     /** Whether the current permission allows creating objects; gates the per-column "＋ New" item. */
     // Fail closed: stay hidden until the host sets it from permission state, so a
@@ -78,7 +80,10 @@ class BoardViewWidget @JvmOverloads constructor(
                             onColumnLoadMore = onColumnLoadMore,
                             canCreateObject = canCreateObject,
                             onCreateInCell = onCreateInCell,
+                            onColumnOrderChanged = onColumnOrderChanged,
+                            onLaneCollapsedChanged = onLaneCollapsedChanged,
                             coordinator = scrollCoordinator,
+                            scrollStore = scrollStore,
                             registerDragCancellation = { cancelActiveDrag = it },
                             registerDragValidation = { validateActiveDrag = it },
                             bottomContentInset = bottomInset
@@ -94,6 +99,7 @@ class BoardViewWidget @JvmOverloads constructor(
                             canCreateObject = canCreateObject,
                             onCreateInColumn = onCreateInColumn,
                             onCreateInCell = onCreateInCell,
+                            onColumnOrderChanged = onColumnOrderChanged,
                             scrollCoordinator = scrollCoordinator,
                             scrollStore = scrollStore,
                             bottomContentInset = bottomInset,

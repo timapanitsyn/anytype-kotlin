@@ -37,6 +37,23 @@ class BoardScrollStoreTest {
     }
 
     @Test
+    fun `swimlane axes survive capture and recreation independently of column membership`() {
+        val store = BoardScrollStore()
+        val horizontal = indexedBoardAnchor(listOf("todo", "doing", "done"), 1, 21)
+        val vertical = indexedBoardAnchor(listOf("header", "lane-1", "lane-2"), 2, 73)
+        store.register("viewer", null) { horizontal }
+        store.registerLanes("viewer") { vertical }
+        store.capture()
+        store.retainColumns("viewer", setOf("todo", "doing", "done"))
+        store.unregisterLanes("viewer")
+        val recreated = BoardScrollStore().apply { restore(store.save()) }
+
+        assertEquals(horizontal, recreated.anchor("viewer", null))
+        assertEquals(vertical, recreated.laneAnchor("viewer"))
+        assertEquals(1, resolveBoardAnchor(vertical, listOf("header", "lane-1")))
+    }
+
+    @Test
     fun `hidden group disposal retains anchor until backend removes group`() {
         val store = BoardScrollStore()
         store.retainColumns("viewer", setOf("hidden", "visible"))

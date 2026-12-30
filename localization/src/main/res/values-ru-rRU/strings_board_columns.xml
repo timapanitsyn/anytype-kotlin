@@ -1,0 +1,5 @@
+<resources>
+    <string name="dataview_board_column_menu">Действия со столбцом «%1$s»</string>
+    <string name="dataview_board_column_left">Переместить столбец влево</string>
+    <string name="dataview_board_column_right">Переместить столбец вправо</string>
+</resources>

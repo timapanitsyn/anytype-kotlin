@@ -1,0 +1,5 @@
+<resources>
+    <string name="dataview_board_column_menu">Column options for %1$s</string>
+    <string name="dataview_board_column_left">Move column left</string>
+    <string name="dataview_board_column_right">Move column right</string>
+</resources>

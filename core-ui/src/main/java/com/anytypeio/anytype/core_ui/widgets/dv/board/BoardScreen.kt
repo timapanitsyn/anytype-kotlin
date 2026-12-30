@@ -42,6 +42,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -50,6 +51,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.anytypeio.anytype.core_models.Id
@@ -92,10 +94,17 @@ internal fun BoardScreen(
     registerDragValidation: (((Viewer.Board) -> Unit) -> Unit) = {},
     bottomContentInset: androidx.compose.ui.unit.Dp = 0.dp,
     onCardMovedBetweenCells: (Id, Id, Id, Id?, Id?, Boolean) -> Unit = { _, _, _, _, _, _ -> },
-    onCreateInCell: (Id, Id?) -> Unit = { _, _ -> }
+    onCreateInCell: (Id, Id?) -> Unit = { _, _ -> },
+    onColumnOrderChanged: (List<Id>) -> Unit = {}
 ) {
     val scrollKey = board.scrollKey()
     val dragState = remember(scrollKey) { BoardDragState() }
+    val columnDrag = remember(scrollKey) { BoardColumnDragState() }
+    val columnIds = remember(board.columns) { board.columns.map { it.id } }
+    val currentColumnIds by rememberUpdatedState(columnIds)
+    val currentOnColumnOrderChanged by rememberUpdatedState(onColumnOrderChanged)
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val currentIsRtl by rememberUpdatedState(isRtl)
     val savedRow = remember(scrollKey, scrollStore) { scrollStore.anchor(scrollKey, null) }
     val restoreGeneration = remember(scrollKey, scrollStore) {
         scrollCoordinator?.inputGeneration ?: scrollStore.inputGeneration
@@ -121,6 +130,7 @@ internal fun BoardScreen(
     val currentCoordinator by rememberUpdatedState(scrollCoordinator)
     val stopDrag: () -> Unit = {
         dragState.stop()
+        columnDrag.stop()
         currentCoordinator?.setBlocked(MotionOrigin.CardDrag, false)
     }
     val currentStopDrag by rememberUpdatedState(stopDrag)
@@ -130,6 +140,7 @@ internal fun BoardScreen(
             currentStopDrag()
         }
         registerDragValidation { next ->
+            if (columnDrag.source != null && !next.canReorderColumns) currentStopDrag()
             val dragged = dragState.draggedCard
             if (dragged != null && (!next.canMove || next.columns.none { column ->
                     column.id == dragState.sourceColumnId &&
@@ -235,7 +246,7 @@ internal fun BoardScreen(
             }
             .boardCardDrag(
                 state = dragState,
-                canMove = { currentBoard.canMove },
+                canMove = { currentBoard.canMove && columnDrag.source == null },
                 beforeHit = { if (currentCoordinator == null) currentStopRow() },
                 hitAt = { point ->
                     val column = currentBoard.columns.find { dragState.columnBounds[it.id]?.contains(point) == true }
@@ -254,6 +265,20 @@ internal fun BoardScreen(
                 onDrop = { currentOnDrop() },
                 onCancel = { currentStopDrag() }
             )
+            .boardColumnDrag(
+                state = columnDrag,
+                enabled = { currentBoard.canReorderColumns && !dragState.isDragging },
+                onStart = {
+                    if (currentCoordinator == null) currentStopRow()
+                    currentCoordinator?.setBlocked(MotionOrigin.CardDrag, true)
+                },
+                onDrop = {
+                    if (currentBoard.canReorderColumns) {
+                        columnDrag.drop(currentColumnIds, currentIsRtl)?.let(currentOnColumnOrderChanged)
+                    }
+                },
+                onStop = { currentStopDrag() }
+            )
     ) {
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxWidth().height(12.dp).backgroundInput(scrollCoordinator, scrollKey, !dragState.isDragging))
@@ -271,7 +296,7 @@ internal fun BoardScreen(
                     modifier = Modifier.weight(1f).fillMaxWidth()
                         .boardFlingTouchObserver(rowFling, Orientation.Horizontal),
                     flingBehavior = rowFling,
-                    userScrollEnabled = !dragState.isDragging
+                    userScrollEnabled = !dragState.isDragging && columnDrag.source == null
                 ) {
                     itemsIndexed(board.columns, key = { _, column -> column.id }) { index, column ->
                         DisposableEffect(column.id) { onDispose { dragState.columnBounds.remove(column.id) } }
@@ -307,6 +332,11 @@ internal fun BoardScreen(
                                     coordinator = scrollCoordinator,
                                     scrollStore = scrollStore,
                                     bottomClearance = BOTTOM_CONTROLS_CLEARANCE + bottomContentInset,
+                                    columnDrag = columnDrag.takeIf { board.canReorderColumns },
+                                    onShiftLeft = boardColumnShift(columnIds, index, isRtl, board.canReorderColumns,
+                                        onColumnOrderChanged),
+                                    onShiftRight = boardColumnShift(columnIds, index, !isRtl, board.canReorderColumns,
+                                        onColumnOrderChanged),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 // The spacer holds every point under the list, exactly as a
@@ -345,6 +375,7 @@ internal fun BoardScreen(
                     .background(colorResource(R.color.text_primary)))
             }
         }
+        BoardColumnDragFeedback(columnDrag, columnIds, isRtl, lazyRowState)
         BoardLiftedCard(dragState)
         pendingDrop?.let { drop ->
             BoardDropMenu(drop, onDismiss = { pendingDrop = null }) { add ->

@@ -38,13 +38,16 @@ internal fun resolveBoardAnchor(anchor: BoardScrollAnchor, ids: List<String>): I
 
 /** Persisted by BoardViewWidget before clear(), with live readers only while lists compose. */
 internal class BoardScrollStore {
+    private data class AnchorKey(val viewerId: String, val columnId: String? = null, val laneList: Boolean = false)
+
     private data class ViewerState(
         var row: BoardScrollAnchor? = null,
+        var lanes: BoardScrollAnchor? = null,
         val columns: LinkedHashMap<String, BoardScrollAnchor> = linkedMapOf()
     )
 
     private val viewers = linkedMapOf<String, ViewerState>()
-    private val liveReaders = mutableMapOf<Pair<String, String?>, () -> BoardScrollAnchor>()
+    private val liveReaders = mutableMapOf<AnchorKey, () -> BoardScrollAnchor>()
     private val knownColumns = linkedMapOf<String, Set<String>>()
     var inputGeneration: Long = 0
         private set
@@ -55,21 +58,36 @@ internal class BoardScrollStore {
         viewers[viewerId]?.let { if (columnId == null) it.row else it.columns[columnId] }
 
     fun register(viewerId: String, columnId: String?, reader: () -> BoardScrollAnchor) {
-        liveReaders[viewerId to columnId] = reader
+        liveReaders[AnchorKey(viewerId, columnId)] = reader
     }
 
     fun unregister(viewerId: String, columnId: String?) {
-        liveReaders.remove(viewerId to columnId)?.let { put(viewerId, columnId, it()) }
+        val key = AnchorKey(viewerId, columnId)
+        liveReaders.remove(key)?.let { put(key, it()) }
+    }
+
+    fun laneAnchor(viewerId: String): BoardScrollAnchor? = viewers[viewerId]?.lanes
+
+    fun registerLanes(viewerId: String, reader: () -> BoardScrollAnchor) {
+        liveReaders[AnchorKey(viewerId, laneList = true)] = reader
+    }
+
+    fun unregisterLanes(viewerId: String) {
+        val key = AnchorKey(viewerId, laneList = true)
+        liveReaders.remove(key)?.let { put(key, it()) }
     }
 
     fun capture() {
-        liveReaders.toMap().forEach { (key, reader) -> put(key.first, key.second, reader()) }
+        liveReaders.toMap().forEach { (key, reader) -> put(key, reader()) }
     }
 
-    private fun put(viewerId: String, columnId: String?, anchor: BoardScrollAnchor) {
+    private fun put(key: AnchorKey, anchor: BoardScrollAnchor) {
+        val (viewerId, columnId, laneList) = key
         if (columnId != null && knownColumns[viewerId]?.contains(columnId) == false) return
         val viewer = viewers.remove(viewerId) ?: ViewerState()
-        if (columnId == null) {
+        if (laneList) {
+            viewer.lanes = anchor
+        } else if (columnId == null) {
             viewer.row = anchor
         } else {
             viewer.columns.remove(columnId)
@@ -105,6 +123,7 @@ internal class BoardScrollStore {
             viewers.forEach { (viewerId, viewer) ->
                 putBundle(viewerId, Bundle().apply {
                     viewer.row?.let { putBundle("row", it.toBundle()) }
+                    viewer.lanes?.let { putBundle("lanes", it.toBundle()) }
                     putStringArrayList("columns", ArrayList(viewer.columns.keys))
                     putBundle("anchors", Bundle().apply {
                         viewer.columns.forEach { (columnId, anchor) -> putBundle(columnId, anchor.toBundle()) }
@@ -120,7 +139,10 @@ internal class BoardScrollStore {
         knownColumns.clear()
         bundle.getStringArrayList("viewers")?.takeLast(MAX_VIEWERS)?.forEach { viewerId ->
             val viewer = bundle.getBundle(viewerId) ?: return@forEach
-            val state = ViewerState(row = viewer.getBundle("row")?.toAnchor())
+            val state = ViewerState(
+                row = viewer.getBundle("row")?.toAnchor(),
+                lanes = viewer.getBundle("lanes")?.toAnchor()
+            )
             val anchors = viewer.getBundle("anchors")
             viewer.getStringArrayList("columns")?.takeLast(MAX_COLUMNS)?.forEach { columnId ->
                 anchors?.getBundle(columnId)?.toAnchor()?.let { state.columns[columnId] = it }
@@ -202,3 +224,14 @@ internal fun rowScrollAnchor(
 }
 
 internal const val BOARD_CARD_KEY_PREFIX = "board-card:"
+
+internal fun indexedBoardAnchor(ids: List<String>, index: Int, offset: Int): BoardScrollAnchor {
+    val validIndex = index.coerceIn(0, (ids.size - 1).coerceAtLeast(0))
+    return BoardScrollAnchor(
+        id = ids.getOrNull(validIndex),
+        nextId = ids.getOrNull(validIndex + 1),
+        previousId = ids.getOrNull(validIndex - 1),
+        index = validIndex,
+        offset = offset
+    )
+}

@@ -23,8 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
@@ -34,13 +34,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +71,6 @@ import com.anytypeio.anytype.core_ui.R
 import com.anytypeio.anytype.core_ui.extensions.light
 import com.anytypeio.anytype.core_ui.views.BodyCalloutRegular
 import com.anytypeio.anytype.core_ui.views.ButtonSize
-import com.anytypeio.anytype.core_ui.views.Caption1Regular
 import com.anytypeio.anytype.core_ui.views.Title2
 import com.anytypeio.anytype.core_ui.views.animations.DotsLoadingIndicator
 import com.anytypeio.anytype.core_ui.views.animations.FadeAnimationSpecs
@@ -88,6 +85,7 @@ import kotlinx.coroutines.launch
 
 internal val BOARD_GUTTER = 16.dp
 internal val BOARD_COLUMN_GAP = 12.dp
+private const val SWIMLANE_COLUMNS_HEADER = "board-swimlane-columns"
 private const val SWIMLANE_PAGING_FOOTER = "board-swimlane-paging"
 
 @Composable
@@ -101,10 +99,29 @@ internal fun BoardSwimlanesScreen(
     coordinator: DataviewScrollCoordinator?,
     registerDragCancellation: ((() -> Unit) -> Unit),
     registerDragValidation: (((Viewer.Board) -> Unit) -> Unit),
-    bottomContentInset: Dp
+    bottomContentInset: Dp,
+    scrollStore: BoardScrollStore = remember { BoardScrollStore() },
+    onColumnOrderChanged: (List<Id>) -> Unit = {},
+    onLaneCollapsedChanged: (Id, Boolean) -> Unit = { _, _ -> }
 ) {
     val viewerId = board.scrollKey()
-    var panOffset by rememberSaveable { mutableFloatStateOf(0f) }
+    val columnIds = remember(board.columns) { board.columns.map { it.id } }
+    val hasPaging = board.columns.any { !it.hasLoadedRecords || it.cards.size < it.count }
+    val laneKeys = remember(board.lanes, hasPaging) {
+        buildList {
+            add(SWIMLANE_COLUMNS_HEADER)
+            board.lanes.forEach { add("board-lane:${it.id}") }
+            if (hasPaging) add(SWIMLANE_PAGING_FOOTER)
+        }
+    }
+    val liveColumnIds by rememberUpdatedState(columnIds)
+    val liveLaneKeys by rememberUpdatedState(laneKeys)
+    val savedPan = remember(viewerId) { scrollStore.anchor(viewerId, null) }
+    val savedLane = remember(viewerId) { scrollStore.laneAnchor(viewerId) }
+    val restoreGeneration = remember(viewerId) { coordinator?.inputGeneration ?: scrollStore.inputGeneration }
+    var panRestored by remember(viewerId) { mutableStateOf(savedPan == null) }
+    var laneRestored by remember(viewerId) { mutableStateOf(savedLane == null || board.lanes.isNotEmpty()) }
+    var panOffset by remember { mutableFloatStateOf(0f) }
     var panLimit by remember { mutableFloatStateOf(0f) }
     fun currentPanOffset() = panOffset.coerceAtMost(panLimit)
     val horizontal = rememberScrollableState { delta ->
@@ -112,13 +129,18 @@ internal fun BoardSwimlanesScreen(
         panOffset = (before + delta).coerceIn(0f, panLimit)
         panOffset - before
     }
-    val vertical = rememberLazyListState()
+    val vertical = remember(viewerId) {
+        val index = if (savedLane != null && board.lanes.isNotEmpty()) resolveBoardAnchor(savedLane, laneKeys) else 0
+        LazyListState(index, savedLane?.offset?.takeIf { board.lanes.isNotEmpty() } ?: 0)
+    }
     val dragState = remember { BoardDragState() }
-    val collapsed = remember { mutableStateMapOf<Id, Boolean>() }
+    val columnDrag = remember { BoardColumnDragState() }
     val requestedCounts = remember { mutableMapOf<Id, Int>() }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val liveIsRtl by rememberUpdatedState(isRtl)
+    val liveOnColumnOrderChanged by rememberUpdatedState(onColumnOrderChanged)
     val clearance = BOTTOM_CONTROLS_CLEARANCE + bottomContentInset
     val clearancePx = with(density) { clearance.toPx() }
     var boardCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -131,6 +153,8 @@ internal fun BoardSwimlanesScreen(
     val flingDecay = rememberSplineBasedDecay<Float>()
     val xFling = remember(flingDecay) { BoardFlingBehavior(flingDecay) }
     val yFling = remember(flingDecay) { BoardFlingBehavior(flingDecay) }
+    val stride = with(density) { COLUMN_WIDTH.roundToPx() + BOARD_COLUMN_GAP.roundToPx() }
+    val liveStride by rememberUpdatedState(stride)
 
     fun viewport(): Rect {
         val size = boardCoordinates?.size
@@ -155,6 +179,7 @@ internal fun BoardSwimlanesScreen(
 
     fun stopDrag() {
         dragState.stop()
+        columnDrag.stop()
         liveCoordinator?.setBlocked(MotionOrigin.CardDrag, false)
     }
     fun submit(drop: BoardDrop, add: Boolean) {
@@ -163,12 +188,13 @@ internal fun BoardSwimlanesScreen(
                 drop.source.laneId, drop.target.laneId, add)
         }
     }
-    DisposableEffect(Unit) {
+    DisposableEffect(viewerId, scrollStore) {
         registerDragCancellation {
             pendingDrop = null
             stopDrag()
         }
         registerDragValidation { next ->
+            if (columnDrag.source != null && !next.canReorderColumns) stopDrag()
             val cardId = dragState.draggedCard?.objectId
             val source = dragState.sourceColumnId?.let { BoardCellAddress.fromLaneKey(it) }
             if (source != null && cardId != null && (!next.canMove || !next.hasCardInCell(cardId, source))) {
@@ -178,10 +204,40 @@ internal fun BoardSwimlanesScreen(
                 if (!drop.isValid(next) || !drop.canAdd(next)) pendingDrop = null
             }
         }
+        scrollStore.register(viewerId, null) {
+            if (!panRestored && savedPan != null &&
+                restoreGeneration == (liveCoordinator?.inputGeneration ?: scrollStore.inputGeneration)
+            ) savedPan else {
+                val pixels = currentPanOffset().toInt()
+                val index = (pixels / liveStride).coerceAtMost(liveColumnIds.lastIndex.coerceAtLeast(0))
+                indexedBoardAnchor(liveColumnIds, index, pixels - index * liveStride)
+            }
+        }
+        scrollStore.registerLanes(viewerId) {
+            if (!laneRestored && savedLane != null &&
+                restoreGeneration == (liveCoordinator?.inputGeneration ?: scrollStore.inputGeneration)
+            ) savedLane else {
+                val index = vertical.firstVisibleItemIndex
+                val measuredKey = vertical.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? String
+                val keyIndex = measuredKey?.let(liveLaneKeys::indexOf)?.takeIf { it >= 0 } ?: index
+                indexedBoardAnchor(liveLaneKeys, keyIndex, vertical.firstVisibleItemScrollOffset)
+            }
+        }
         onDispose {
             stopDrag()
             registerDragCancellation {}
             registerDragValidation {}
+            scrollStore.unregister(viewerId, null)
+            scrollStore.unregisterLanes(viewerId)
+        }
+    }
+    LaunchedEffect(board.lanes.isNotEmpty(), savedLane) {
+        if (!laneRestored && savedLane != null && board.lanes.isNotEmpty() &&
+            restoreGeneration == (coordinator?.inputGeneration ?: scrollStore.inputGeneration) &&
+            !vertical.isScrollInProgress
+        ) {
+            vertical.scrollToItem(resolveBoardAnchor(savedLane, laneKeys), savedLane.offset)
+            laneRestored = true
         }
     }
 
@@ -205,7 +261,7 @@ internal fun BoardSwimlanesScreen(
             .onGloballyPositioned { boardCoordinates = it }
             .boardCardDrag(
                 state = dragState,
-                canMove = { liveBoard.canMove },
+                canMove = { liveBoard.canMove && columnDrag.source == null },
                 beforeHit = { if (liveCoordinator == null) stopScroll() },
                 hitAt = ::hitAt,
                 onStart = { liveCoordinator?.setBlocked(MotionOrigin.CardDrag, true) },
@@ -230,6 +286,20 @@ internal fun BoardSwimlanesScreen(
                 },
                 onCancel = ::stopDrag
             )
+            .boardColumnDrag(
+                state = columnDrag,
+                enabled = { liveBoard.canReorderColumns && !dragState.isDragging },
+                onStart = {
+                    if (liveCoordinator == null) stopScroll()
+                    liveCoordinator?.setBlocked(MotionOrigin.CardDrag, true)
+                },
+                onDrop = {
+                    if (liveBoard.canReorderColumns) {
+                        columnDrag.drop(liveColumnIds, liveIsRtl)?.let(liveOnColumnOrderChanged)
+                    }
+                },
+                onStop = ::stopDrag
+            )
     ) {
         val columnPx = with(density) { COLUMN_WIDTH.roundToPx() }
         val gapPx = with(density) { BOARD_COLUMN_GAP.roundToPx() }
@@ -237,9 +307,18 @@ internal fun BoardSwimlanesScreen(
         val viewportWidthPx = constraints.maxWidth
         val contentWidth = 2L * leadingPx + (columnPx + gapPx).toLong() * board.columns.size - gapPx
         val limit = (contentWidth - viewportWidthPx).coerceAtLeast(0L).toFloat()
-        LaunchedEffect(limit) {
+        LaunchedEffect(limit, board.columns.isNotEmpty()) {
             panLimit = limit
-            if (board.columns.isNotEmpty()) panOffset = currentPanOffset()
+            if (board.columns.isNotEmpty()) {
+                if (!panRestored && savedPan != null &&
+                    restoreGeneration == (coordinator?.inputGeneration ?: scrollStore.inputGeneration)
+                ) {
+                    val index = resolveBoardAnchor(savedPan, columnIds)
+                    panOffset = (index.toLong() * stride + savedPan.offset).toFloat()
+                }
+                panOffset = currentPanOffset()
+                panRestored = true
+            }
         }
         val visibleColumns by remember(board.columns.size, gapPx, leadingPx, columnPx, viewportWidthPx) {
             derivedStateOf {
@@ -267,7 +346,7 @@ internal fun BoardSwimlanesScreen(
                     .scrollable(
                         state = horizontal,
                         orientation = Orientation.Horizontal,
-                        enabled = !dragState.isDragging,
+                        enabled = !dragState.isDragging && columnDrag.source == null,
                         reverseDirection = !isRtl,
                         flingBehavior = xFling
                     )
@@ -284,10 +363,10 @@ internal fun BoardSwimlanesScreen(
                     modifier = Modifier.fillMaxSize()
                         .boardFlingTouchObserver(yFling).then(verticalInput),
                     flingBehavior = yFling,
-                    userScrollEnabled = !dragState.isDragging,
+                    userScrollEnabled = !dragState.isDragging && columnDrag.source == null,
                     contentPadding = PaddingValues(bottom = clearance + 8.dp)
                 ) {
-                    stickyHeader(key = "board-swimlane-columns") {
+                    stickyHeader(key = SWIMLANE_COLUMNS_HEADER) {
                         BoardHorizontalSlots(
                             indices = visibleColumns.toList(),
                             offset = ::currentPanOffset,
@@ -301,16 +380,23 @@ internal fun BoardSwimlanesScreen(
                                 }
                                 .padding(top = 12.dp, bottom = 4.dp)
                         ) { index ->
-                            SwimlaneColumnHeader(board.columns[index])
+                            val column = board.columns[index]
+                            key(column.id) {
+                                SwimlaneColumnHeader(
+                                    column, columnDrag.takeIf { board.canReorderColumns }, { boardCoordinates },
+                                    boardColumnShift(columnIds, index, isRtl, board.canReorderColumns, onColumnOrderChanged),
+                                    boardColumnShift(columnIds, index, !isRtl, board.canReorderColumns, onColumnOrderChanged)
+                                )
+                            }
                         }
                     }
                     items(board.lanes, key = { "board-lane:${it.id}" }) { lane ->
-                        val isCollapsed = collapsed[lane.id] == true
+                        val isCollapsed = lane.id in board.collapsedLaneIds
                         Column(Modifier.fillMaxWidth()) {
                             SwimlaneHeader(
                                 lane = lane,
                                 collapsed = isCollapsed,
-                                onToggle = { collapsed[lane.id] = !isCollapsed },
+                                onToggle = { onLaneCollapsedChanged(lane.id, !isCollapsed) },
                                 modifier = Modifier.fillMaxWidth()
                             )
                             if (!isCollapsed) {
@@ -330,7 +416,7 @@ internal fun BoardSwimlanesScreen(
                             }
                         }
                     }
-                    if (board.columns.any { !it.hasLoadedRecords || it.cards.size < it.count }) {
+                    if (hasPaging) {
                         item(key = SWIMLANE_PAGING_FOOTER) {
                             BoardHorizontalSlots(
                                 indices = visibleColumns.toList(),
@@ -363,6 +449,9 @@ internal fun BoardSwimlanesScreen(
                     }
                 }
             }
+        }
+        BoardColumnDragFeedback(columnDrag, columnIds, isRtl, horizontal) { direction ->
+            if (direction > 0) currentPanOffset() < panLimit else currentPanOffset() > 0f
         }
         BoardLiftedCard(dragState)
         pendingDrop?.let { drop ->
@@ -407,20 +496,20 @@ internal fun BoardSwimlanesScreen(
 }
 
 @Composable
-private fun SwimlaneColumnHeader(column: Viewer.Board.Column) {
+private fun SwimlaneColumnHeader(
+    column: Viewer.Board.Column,
+    drag: BoardColumnDragState?,
+    boardCoordinates: () -> LayoutCoordinates?,
+    onShiftLeft: (() -> Unit)?,
+    onShiftRight: (() -> Unit)?
+) {
     Row(
         Modifier.width(COLUMN_WIDTH).clip(RoundedCornerShape(8.dp))
             .background(column.backgroundColor?.let { light(it) } ?: colorResource(R.color.shape_tertiary))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BoardGroupIcon(column.icon, column.color)
-        Text(column.label, Modifier.weight(1f), color = colorResource(R.color.text_primary),
-            style = Title2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (column.hasLoadedRecords) {
-            Spacer(Modifier.width(8.dp))
-            Text(column.count.toString(), style = Caption1Regular, color = colorResource(R.color.text_secondary))
-        }
+        BoardColumnHeaderContent(column, drag, boardCoordinates, onShiftLeft, onShiftRight)
     }
 }
 
