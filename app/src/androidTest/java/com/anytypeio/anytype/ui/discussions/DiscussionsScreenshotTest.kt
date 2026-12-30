@@ -113,7 +113,7 @@ class DiscussionsScreenshotTest {
     fun historyInsertedAboveKeepsTopUntilTheReaderScrolls() = withFixture(progressiveHistory = true) { scenario ->
         val initialHeader = touchBounds(SITE_TITLE, minimumTarget = 1)
         clickText("Ещё 16 сообщений")
-        awaitText("Свернуть")
+        awaitText("Дополнительное сообщение 2")
 
         scenario.onFragment { it.releaseNewerHistory() }
         val newestHeader = touchBounds(DiscussionsFixture.taskTitle, minimumTarget = 1)
