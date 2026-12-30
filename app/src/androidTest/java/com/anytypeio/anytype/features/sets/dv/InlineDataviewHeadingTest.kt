@@ -3,18 +3,18 @@ package com.anytypeio.anytype.features.sets.dv
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.View.MeasureSpec
-import android.widget.LinearLayout
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.anytypeio.anytype.R
 import com.anytypeio.anytype.core_ui.widgets.text.TextInputWidget
 import com.anytypeio.anytype.localization.R as Strings
-import com.anytypeio.anytype.ui.sets.InlineDataviewHeading
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -27,87 +27,70 @@ import org.junit.runner.RunWith
 class InlineDataviewHeadingTest {
 
     @Test
-    fun nativeHeaderFitsShortOriginStacksLongOriginAndRestoresStandaloneWidth() {
+    fun captionAboveTitleKeepsOrdinaryHeaderCoordinates() {
         val target = InstrumentationRegistry.getInstrumentation().targetContext
         val (short, long) = checkDataviewMain {
-            val configuration = Configuration(target.resources.configuration).apply {
-                setLocale(Locale.ENGLISH)
-                fontScale = 1f
-                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
-            }
-            val context = ContextThemeWrapper(target, R.style.AppTheme).apply {
-                applyOverrideConfiguration(configuration)
-            }
-            val header = LayoutInflater.from(context).inflate(R.layout.layout_object_set_header, null)
-            val heading = header.findViewById<InlineDataviewHeading>(R.id.dataviewHeading)
+            val context = testContext(fontScale = 1f)
+            val header = LayoutInflater.from(context).inflate(R.layout.layout_object_set_header, null) as ViewGroup
             val title = header.findViewById<TextInputWidget>(R.id.tvSetTitle)
             val caption = header.findViewById<TextView>(R.id.tvInlineParent)
+            val description = header.findViewById<TextView>(R.id.tvSetDescription)
             header.findViewById<View>(R.id.docEmojiIconContainer).visibility = View.GONE
-            header.findViewById<View>(R.id.tvSetDescription).visibility = View.GONE
             header.findViewById<View>(R.id.featuredRelationsWidget).visibility = View.GONE
 
             val density = context.resources.displayMetrics.density
             val background = context.getColor(R.color.background_primary)
             val width = (360 * density).roundToInt()
-            val horizontalGap = context.resources.getDimensionPixelSize(R.dimen.dp_12)
-            val verticalGap = (4 * density).roundToInt()
+            val captionGap = (4 * density).roundToInt()
             title.setText("Tasks")
             title.enableReadMode()
             title.isEnabled = false
-            caption.visibility = View.VISIBLE
+            description.text = "Sprint tasks"
+            description.isEnabled = false
             val shortCaption = context.getString(Strings.string.dataview_inline_parent, "Sprint 01")
             val longCaption = context.getString(
                 Strings.string.dataview_inline_parent,
                 "Project delivery and contractor coordination for the renovation programme"
             )
 
-            fun assertHorizontal(direction: Int) {
-                caption.text = shortCaption
+            fun verifyCaption(value: String, ellipsized: Boolean, initialTitle: Rect, initialDescription: Rect) {
+                caption.text = value
+                caption.visibility = View.VISIBLE
                 header.layoutAt(width)
-                assertEquals(LinearLayout.HORIZONTAL, heading.orientation)
+                val labelBounds = header.boundsOf(caption)
                 assertEquals(1, caption.lineCount)
-                if (direction == View.LAYOUT_DIRECTION_RTL) {
-                    assertEquals(caption.right + horizontalGap, title.left)
-                } else {
-                    assertEquals(title.right + horizontalGap, caption.left)
-                }
-                assertEquals(title.top + title.baseline, caption.top + caption.baseline)
-                assertTrue(caption.left >= 0 && caption.right <= heading.width)
+                assertEquals(ellipsized, caption.layout.getEllipsisCount(0) > 0)
+                assertEquals(initialTitle, header.boundsOf(title))
+                assertEquals(initialDescription, header.boundsOf(description))
+                assertEquals(initialTitle.left, labelBounds.left)
+                assertEquals(initialTitle.right, labelBounds.right)
+                assertEquals(initialTitle.top, labelBounds.bottom + captionGap)
             }
 
-            fun assertVertical() {
-                caption.text = longCaption
-                header.layoutAt(width)
-                assertEquals(LinearLayout.VERTICAL, heading.orientation)
-                assertEquals(2, caption.lineCount)
-                assertEquals(heading.width, title.width)
-                assertEquals(title.bottom + verticalGap, caption.top)
-                assertEquals(title.left, caption.left)
-                assertEquals(heading.width, caption.width)
-            }
-
-            heading.layoutDirection = View.LAYOUT_DIRECTION_LTR
-            assertHorizontal(View.LAYOUT_DIRECTION_LTR)
+            header.layoutAt(width)
+            val initialTitle = header.boundsOf(title)
+            val initialDescription = header.boundsOf(description)
+            assertEquals(context.resources.getDimensionPixelSize(R.dimen.dp_32), initialTitle.top)
+            verifyCaption(shortCaption, false, initialTitle, initialDescription)
             val shortHeader = header.capture(background)
-            assertVertical()
+            verifyCaption(longCaption, true, initialTitle, initialDescription)
             val longHeader = header.capture(background)
-            assertHorizontal(View.LAYOUT_DIRECTION_LTR)
+            verifyCaption(shortCaption, false, initialTitle, initialDescription)
 
-            heading.layoutDirection = View.LAYOUT_DIRECTION_RTL
-            assertHorizontal(View.LAYOUT_DIRECTION_RTL)
-            assertVertical()
-            assertHorizontal(View.LAYOUT_DIRECTION_RTL)
-
+            header.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            caption.visibility = View.GONE
+            header.layoutAt(width)
+            val rtlTitle = header.boundsOf(title)
+            val rtlDescription = header.boundsOf(description)
+            verifyCaption(shortCaption, false, rtlTitle, rtlDescription)
+            verifyCaption(longCaption, true, rtlTitle, rtlDescription)
             caption.visibility = View.GONE
             title.enableEditMode()
             title.isEnabled = true
             header.layoutAt(width)
-
-            assertEquals(LinearLayout.VERTICAL, heading.orientation)
             assertEquals(View.GONE, caption.visibility)
-            assertEquals(heading.width, title.width)
-            assertEquals(title.height, heading.height)
-            assertTrue(title.isEnabled)
+            assertEquals(rtlTitle, header.boundsOf(title))
+            assertEquals(rtlDescription, header.boundsOf(description))
             shortHeader to longHeader
         }
 
@@ -119,6 +102,50 @@ class InlineDataviewHeadingTest {
         File(target.filesDir, "inline-headers.png").outputStream().use {
             assertTrue(comparison.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
+    }
+
+    @Test
+    fun captionClearsCoverAndIconAtLargeFontScale() = checkDataviewMain {
+        val context = testContext(fontScale = 2f)
+        val header = LayoutInflater.from(context).inflate(R.layout.layout_object_set_header, null) as ViewGroup
+        val title = header.findViewById<TextInputWidget>(R.id.tvSetTitle)
+        val caption = header.findViewById<TextView>(R.id.tvInlineParent)
+        val coverAndIcon = header.findViewById<View>(R.id.coverAndIconContainer)
+        val inset = header.findViewById<View>(R.id.dataviewTitleInset)
+        header.findViewById<View>(R.id.cover).visibility = View.VISIBLE
+        inset.minimumHeight = context.resources.getDimensionPixelSize(R.dimen.dp_12)
+        val density = context.resources.displayMetrics.density
+        val width = (360 * density).roundToInt()
+        val captionGap = (4 * density).roundToInt()
+        title.setText("Tasks")
+        header.layoutAt(width)
+        val initialTitleTop = header.boundsOf(title).top
+
+        caption.text = context.getString(Strings.string.dataview_inline_parent, "Sprint 01")
+        caption.visibility = View.VISIBLE
+        header.layoutAt(width)
+        val captionBounds = header.boundsOf(caption)
+        val titleTop = header.boundsOf(title).top
+        assertTrue(header.boundsOf(coverAndIcon).bottom <= captionBounds.top)
+        assertEquals(titleTop, captionBounds.bottom + captionGap)
+        assertEquals((caption.height + captionGap - inset.minimumHeight).coerceAtLeast(0), titleTop - initialTitleTop)
+        assertEquals(1, caption.lineCount)
+    }
+
+    private fun testContext(fontScale: Float): ContextThemeWrapper {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val configuration = Configuration(target.resources.configuration).apply {
+            setLocale(Locale.ENGLISH)
+            this.fontScale = fontScale
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+        }
+        return ContextThemeWrapper(target, R.style.AppTheme).apply {
+            applyOverrideConfiguration(configuration)
+        }
+    }
+
+    private fun ViewGroup.boundsOf(child: View) = Rect(0, 0, child.width, child.height).also {
+        offsetDescendantRectToMyCoords(child, it)
     }
 
     private fun View.layoutAt(width: Int) {

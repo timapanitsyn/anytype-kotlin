@@ -62,15 +62,35 @@
 
     </FrameLayout>
 
-    <com.anytypeio.anytype.ui.sets.InlineDataviewHeading
-        android:id="@+id/dataviewHeading"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="20dp"
-        android:layout_marginTop="4dp"
         android:layout_marginEnd="20dp"
-        android:gravity="start"
         android:orientation="vertical">
+
+        <FrameLayout
+            android:id="@+id/dataviewTitleInset"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="32dp">
+
+            <TextView
+                android:id="@+id/tvInlineParent"
+                style="@style/TextView.UXStyle.Captions.1.Regular"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_marginBottom="4dp"
+                android:ellipsize="end"
+                android:gravity="start"
+                android:maxLines="1"
+                android:textColor="@color/text_secondary"
+                android:visibility="gone"
+                tools:text="Inline · Sprint 01"
+                tools:visibility="visible" />
+
+        </FrameLayout>
 
         <com.anytypeio.anytype.core_ui.widgets.text.TextInputWidget
             android:id="@+id/tvSetTitle"
@@ -80,19 +100,7 @@
             android:hint="@string/hint_title"
             tools:text="Title" />
 
-        <TextView
-            android:id="@+id/tvInlineParent"
-            style="@style/TextView.UXStyle.Titles.1"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="2"
-            android:textColor="@color/text_secondary"
-            android:visibility="gone"
-            tools:text="Inline · Sprint 01"
-            tools:visibility="visible" />
-
-    </com.anytypeio.anytype.ui.sets.InlineDataviewHeading>
+    </LinearLayout>
 
     <androidx.appcompat.widget.AppCompatEditText
         android:id="@+id/tvSetDescription"

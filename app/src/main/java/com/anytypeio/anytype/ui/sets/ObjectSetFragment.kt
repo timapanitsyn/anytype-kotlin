@@ -1636,29 +1636,24 @@ open class ObjectSetFragment :
     }
 
     private fun setupHeaderMargins(header: SetOrCollectionHeaderState.Default) {
+        binding.objectHeader.dataviewTitleInset.minimumHeight = dimen(
+            when {
+                header.title.emoji != null -> R.dimen.dp_12
+                header.title.image != null || header.title.hasCover -> R.dimen.dp_10
+                else -> R.dimen.dp_32
+            }
+        )
         when {
             header.title.emoji != null -> {
-                binding.objectHeader.dataviewHeading.updateLayoutParams<LinearLayout.LayoutParams> {
-                    topMargin = dimen(R.dimen.dp_12)
-                }
                 binding.objectHeader.docEmojiIconContainer.updateLayoutParams<FrameLayout.LayoutParams> {
                     topMargin =
                         if (!header.title.hasCover) dimen(R.dimen.dp_12) else dimen(R.dimen.dp_72)
                 }
             }
             header.title.image != null -> {
-                binding.objectHeader.dataviewHeading.updateLayoutParams<LinearLayout.LayoutParams> {
-                    topMargin = dimen(R.dimen.dp_10)
-                }
                 binding.objectHeader.imageIcon.updateLayoutParams<FrameLayout.LayoutParams> {
                     topMargin =
                         if (!header.title.hasCover) dimen(R.dimen.dp_3) else dimen(R.dimen.dp_54)
-                }
-            }
-            else -> {
-                binding.objectHeader.dataviewHeading.updateLayoutParams<LinearLayout.LayoutParams> {
-                    topMargin =
-                        if (!header.title.hasCover) dimen(R.dimen.dp_32) else dimen(R.dimen.dp_10)
                 }
             }
         }
