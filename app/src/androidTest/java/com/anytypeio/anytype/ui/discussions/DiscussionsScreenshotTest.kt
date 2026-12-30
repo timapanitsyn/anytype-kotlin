@@ -1,15 +1,19 @@
 package com.anytypeio.anytype.ui.discussions
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +81,7 @@ class DiscussionsScreenshotTest {
 
         clickText(DiscussionsFixture.taskUpdate)
         awaitText(DiscussionsFixture.taskTitle)
-        awaitText(DiscussionsFixture.threadReply)
+        awaitText("Завтра утром буду на объекте.")
         SystemClock.sleep(550) // Let the production target highlight settle.
         capture("discussions-03-task-comments.png")
     }
@@ -109,6 +113,13 @@ class DiscussionsScreenshotTest {
 
     private fun withFixture(block: (FragmentScenario<DiscussionsScreenshotFragment>) -> Unit) {
         val originalLocale = Locale.getDefault()
+        val originalFormatLocale = Locale.getDefault(Locale.Category.FORMAT)
+        val originalDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY)
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val serviceInfo = automation.serviceInfo
+        val originalFlags = serviceInfo.flags
+        serviceInfo.flags = originalFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo = serviceInfo
         Locale.setDefault(russianLocale)
         try {
             val scenario = launchFragmentInContainer<DiscussionsScreenshotFragment>(
@@ -121,6 +132,10 @@ class DiscussionsScreenshotTest {
             }
         } finally {
             Locale.setDefault(originalLocale)
+            Locale.setDefault(Locale.Category.FORMAT, originalFormatLocale)
+            Locale.setDefault(Locale.Category.DISPLAY, originalDisplayLocale)
+            serviceInfo.flags = originalFlags
+            automation.serviceInfo = serviceInfo
         }
     }
 
@@ -139,27 +154,62 @@ class DiscussionsScreenshotTest {
     }
 
     private fun clickText(text: String) {
-        var node: AccessibilityNodeInfo? = awaitText(text)
+        val match = awaitText(text)
+        var node: AccessibilityNodeInfo? = match
         while (node != null && !node.isClickable) node = node.parent
-        assertTrue("Cannot click \"$text\"", node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
+        if (node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
+
+        val bounds = Rect().also(match::getBoundsInScreen)
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val downTime = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(
+                downTime, SystemClock.uptimeMillis(), action,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0
+            )
+            try {
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                assertTrue("Cannot tap \"$text\"", automation.injectInputEvent(event, true))
+            } finally {
+                event.recycle()
+            }
+        }
     }
 
     private fun awaitText(text: String): AccessibilityNodeInfo {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val deadline = SystemClock.uptimeMillis() + 8_000
-        while (SystemClock.uptimeMillis() < deadline) {
-            val node = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)
-                ?.filter {
-                    it.isVisibleToUser && (
-                        it.text?.toString()?.contains(text) == true ||
-                            it.contentDescription?.toString() == text
-                        )
+        var nodes: List<AccessibilityNodeInfo>
+        do {
+            nodes = accessibilityNodes()
+            val match = nodes.asSequence()
+                .filter { it.isVisibleToUser }
+                .filter {
+                    it.text?.contains(text) == true ||
+                        it.contentDescription?.contains(text) == true ||
+                        it.hintText?.contains(text) == true
                 }
-                ?.minByOrNull { Rect().also(it::getBoundsInScreen).top }
-            if (node != null) return node
+                .map { it to Rect().also(it::getBoundsInScreen) }
+                .filterNot { (_, bounds) -> bounds.isEmpty }
+                .minByOrNull { (_, bounds) -> bounds.top }
+            if (match != null) return match.first
             SystemClock.sleep(80)
+        } while (SystemClock.uptimeMillis() < deadline)
+        val visible = nodes.filter { it.isVisibleToUser }.mapNotNull { it.text ?: it.contentDescription }
+        error("No visible node containing \"$text\". Visible labels: $visible")
+    }
+
+    private fun accessibilityNodes(): List<AccessibilityNodeInfo> = buildList {
+        fun collect(node: AccessibilityNodeInfo?) {
+            if (node == null) return
+            add(node)
+            repeat(node.childCount) { collect(node.getChild(it)) }
         }
-        error("No visible node with text \"$text\"")
+
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val appWindows = automation.windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        // Walk virtual descendants directly. Platform text search can skip Compose nodes.
+        appWindows.forEach { collect(it.root) }
+        if (isEmpty()) collect(automation.rootInActiveWindow)
     }
 }
 
@@ -170,6 +220,8 @@ class DiscussionsScreenshotFragment : Fragment() {
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val configuration = Configuration(resources.configuration).apply { setLocale(russianLocale) }
         val localizedContext = requireContext().createConfigurationContext(configuration)
+        // Launching the host activity can reset Java's formatting locale from the device configuration.
+        Locale.setDefault(Locale.Category.FORMAT, russianLocale)
         val window = requireActivity().window
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val surface = ContextCompat.getColor(localizedContext, CoreR.color.background_primary)
