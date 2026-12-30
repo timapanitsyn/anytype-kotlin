@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +50,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.testing.launchFragmentInContainer
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -110,12 +115,23 @@ class InlineTaskCommentsDemoFragment : Fragment() {
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
-    ): View = ComposeView(requireContext()).apply {
-        setContent {
-            TaskWithInlineComments(
-                longCommentExpanded = longCommentExpanded,
-                toggleLongComment = { longCommentExpanded = !longCommentExpanded }
-            )
+    ): View {
+        val context = requireContext()
+        val window = requireActivity().window
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val background = ContextCompat.getColor(context, CoreR.color.background_primary)
+        val useDarkSystemIcons = ColorUtils.calculateLuminance(background) > 0.5
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = useDarkSystemIcons
+            isAppearanceLightNavigationBars = useDarkSystemIcons
+        }
+        return ComposeView(context).apply {
+            setContent {
+                TaskWithInlineComments(
+                    longCommentExpanded = longCommentExpanded,
+                    toggleLongComment = { longCommentExpanded = !longCommentExpanded }
+                )
+            }
         }
     }
 }
@@ -161,6 +177,8 @@ private fun TaskWithInlineComments(longCommentExpanded: Boolean, toggleLongComme
     Column(
         Modifier.fillMaxSize()
             .background(colorResource(CoreR.color.background_primary))
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .imePadding()
     ) {
         AndroidView(
