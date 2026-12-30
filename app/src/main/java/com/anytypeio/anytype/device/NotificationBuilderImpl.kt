@@ -84,7 +84,7 @@ class NotificationBuilderImpl(
         }
 
         // Determine Line 2 content:
-        // - For Data spaces: chat name (fallback to space name if unavailable)
+        // - For Data spaces: local chat name, payload chat name, then space name
         // - For One-to-One spaces: null (don't show space name, it's redundant)
         // - For other Chat spaces: space name
         val spaceView = spaceViewSubscriptionContainer.get(SpaceId(spaceId))
@@ -93,7 +93,8 @@ class NotificationBuilderImpl(
                 chatsDetailsSubscriptionContainer.get(message.chatId)?.name
                     ?.trim()
                     ?.takeIf { it.isNotBlank() }
-                    ?: message.spaceName.trim()  // Fallback to space name
+                    ?: message.chatName?.trim()?.takeIf { it.isNotBlank() }
+                    ?: message.spaceName.trim()
             }
             SpaceUxType.ONE_TO_ONE -> null  // Don't show space name for one-on-one
             else -> message.spaceName.trim()  // Other chat spaces use space name

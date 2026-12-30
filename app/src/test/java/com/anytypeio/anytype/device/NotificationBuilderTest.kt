@@ -387,7 +387,7 @@ class NotificationBuilderTest {
         whenever(spaceViewSubscriptionContainer.get(SpaceId(testSpaceId))).thenReturn(spaceView)
         whenever(chatsDetailsSubscriptionContainer.get(testChatId)).thenReturn(chatObject)
 
-        val testMessage = message.copy(spaceName = spaceName, senderName = senderName)
+        val testMessage = message.copy(spaceName = spaceName, senderName = senderName, chatName = "Older chat name")
 
         // When
         builder.buildAndNotify(testMessage, testSpaceId, testGroupId)
@@ -396,7 +396,8 @@ class NotificationBuilderTest {
         verify(notificationManager).notify(eq(testGroupId), any(), argThat { notification ->
             // Extract title from notification extras
             val title = notification.extras?.getCharSequence("android.title")?.toString()
-            title == senderName
+            title == senderName &&
+                notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == "$chatName: ${testMessage.text}"
         })
     }
 
@@ -481,7 +482,7 @@ class NotificationBuilderTest {
         whenever(spaceViewSubscriptionContainer.get(SpaceId(testSpaceId))).thenReturn(spaceView)
         whenever(chatsDetailsSubscriptionContainer.get(testChatId)).thenReturn(null) // Chat not found
 
-        val testMessage = message.copy(spaceName = spaceName, senderName = senderName)
+        val testMessage = message.copy(spaceName = spaceName, senderName = senderName, chatName = "   ")
 
         // When
         builder.buildAndNotify(testMessage, testSpaceId, testGroupId)
@@ -489,7 +490,26 @@ class NotificationBuilderTest {
         // Then: Notification title should be author name (line 2 falls back to space name)
         verify(notificationManager).notify(eq(testGroupId), any(), argThat { notification ->
             val title = notification.extras?.getCharSequence("android.title")?.toString()
-            title == senderName
+            title == senderName &&
+                notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == "$spaceName: ${testMessage.text}"
+        })
+    }
+
+    @Test
+    fun `data space notification uses the payload chat name when local chat details are missing`() = runBlocking {
+        whenever(spaceViewSubscriptionContainer.get(SpaceId(testSpaceId))).thenReturn(
+            ObjectWrapper.SpaceView(
+                mapOf("id" to testSpaceId, "spaceUxType" to SpaceUxType.DATA.code.toDouble())
+            )
+        )
+        val push = message.copy(chatName = "  Reception fit-out task  ")
+
+        builder.buildAndNotify(push, testSpaceId, testGroupId)
+
+        verify(notificationManager).notify(eq(testGroupId), any(), argThat {
+            extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() == push.senderName &&
+                extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == "Reception fit-out task: ${push.text}" &&
+                extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() == "Reception fit-out task\n${push.text}"
         })
     }
 
@@ -588,7 +608,9 @@ class NotificationBuilderTest {
 
         whenever(spaceViewSubscriptionContainer.get(SpaceId(testSpaceId))).thenReturn(spaceView)
 
-        val testMessage = message.copy(spaceName = spaceName, senderName = senderName, text = messageText)
+        val testMessage = message.copy(
+            spaceName = spaceName, senderName = senderName, text = messageText, chatName = "Another label"
+        )
 
         // When
         builder.buildAndNotify(testMessage, testSpaceId, testGroupId)

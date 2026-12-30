@@ -3442,9 +3442,8 @@ class Middleware @Inject constructor(
             token = command.token,
             platform = Platform.Android
         )
-        logRequestIfDebug(request)
-        val (response, time) = measureTimedValue { service.pushNotificationRegisterToken(request) }
-        logResponseIfDebug(response, time)
+        // The request contains the registration token and an error may echo it.
+        service.pushNotificationRegisterToken(request)
     }
 
     @Throws(Exception::class)

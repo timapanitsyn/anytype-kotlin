@@ -31,8 +31,8 @@ class DeviceTokenStoringServiceImpl @Inject constructor(
                         Timber.w("Firebase token is empty")
                     }
                 }
-                .addOnFailureListener { exception ->
-                    Timber.w("Failed to get Firebase token: ${exception.message}")
+                .addOnFailureListener {
+                    Timber.w("Failed to get Firebase token")
                 }
         }
     }
@@ -43,10 +43,10 @@ class DeviceTokenStoringServiceImpl @Inject constructor(
                 val params = RegisterDeviceToken.Params(token = token)
                 registerDeviceToken.async(params).fold(
                     onSuccess = {
-                        Timber.d("Successfully registered token: $token")
+                        Timber.d("Submitted FCM token to the registration service")
                     },
-                    onFailure = { error ->
-                        Timber.w("Failed to register token: $token, error: $error")
+                    onFailure = {
+                        Timber.w("Failed to submit FCM token to the registration service")
                     }
                 )
             }
@@ -60,9 +60,9 @@ class DeviceTokenStoringServiceImpl @Inject constructor(
     override suspend fun getToken(): String? {
         return try {
             FirebaseMessaging.getInstance().token.await()
-        } catch (e: Exception) {
-            Timber.w("Failed to get Firebase token: ${e.message}")
+        } catch (_: Exception) {
+            Timber.w("Failed to get Firebase token")
             null
         }
     }
-} 
+}
