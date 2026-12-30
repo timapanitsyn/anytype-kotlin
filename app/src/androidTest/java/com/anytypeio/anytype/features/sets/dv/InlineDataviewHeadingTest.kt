@@ -55,30 +55,48 @@ class InlineDataviewHeadingTest {
             title.enableReadMode()
             title.isEnabled = false
             caption.visibility = View.VISIBLE
-            caption.text = context.getString(Strings.string.dataview_inline_parent, "Sprint 01")
-            header.layoutAt(width)
-
-            assertEquals(LinearLayout.HORIZONTAL, heading.orientation)
-            assertEquals(1, caption.lineCount)
-            assertEquals(title.right + horizontalGap, caption.left)
-            assertEquals(title.top + title.baseline, caption.top + caption.baseline)
-            assertTrue(caption.right <= heading.width)
-            val shortHeader = header.capture(background)
-
-            // Reuse the same view to exercise updates to the existing native header.
-            caption.text = context.getString(
+            val shortCaption = context.getString(Strings.string.dataview_inline_parent, "Sprint 01")
+            val longCaption = context.getString(
                 Strings.string.dataview_inline_parent,
                 "Project delivery and contractor coordination for the renovation programme"
             )
-            header.layoutAt(width)
 
-            assertEquals(LinearLayout.VERTICAL, heading.orientation)
-            assertEquals(2, caption.lineCount)
-            assertEquals(heading.width, title.width)
-            assertEquals(title.bottom + verticalGap, caption.top)
-            assertEquals(title.left, caption.left)
-            assertEquals(heading.width, caption.width)
+            fun assertHorizontal(direction: Int) {
+                caption.text = shortCaption
+                header.layoutAt(width)
+                assertEquals(LinearLayout.HORIZONTAL, heading.orientation)
+                assertEquals(1, caption.lineCount)
+                if (direction == View.LAYOUT_DIRECTION_RTL) {
+                    assertEquals(caption.right + horizontalGap, title.left)
+                } else {
+                    assertEquals(title.right + horizontalGap, caption.left)
+                }
+                assertEquals(title.top + title.baseline, caption.top + caption.baseline)
+                assertTrue(caption.left >= 0 && caption.right <= heading.width)
+            }
+
+            fun assertVertical() {
+                caption.text = longCaption
+                header.layoutAt(width)
+                assertEquals(LinearLayout.VERTICAL, heading.orientation)
+                assertEquals(2, caption.lineCount)
+                assertEquals(heading.width, title.width)
+                assertEquals(title.bottom + verticalGap, caption.top)
+                assertEquals(title.left, caption.left)
+                assertEquals(heading.width, caption.width)
+            }
+
+            heading.layoutDirection = View.LAYOUT_DIRECTION_LTR
+            assertHorizontal(View.LAYOUT_DIRECTION_LTR)
+            val shortHeader = header.capture(background)
+            assertVertical()
             val longHeader = header.capture(background)
+            assertHorizontal(View.LAYOUT_DIRECTION_LTR)
+
+            heading.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            assertHorizontal(View.LAYOUT_DIRECTION_RTL)
+            assertVertical()
+            assertHorizontal(View.LAYOUT_DIRECTION_RTL)
 
             caption.visibility = View.GONE
             title.enableEditMode()
