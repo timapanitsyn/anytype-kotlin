@@ -94,8 +94,6 @@ internal fun BoardColumnContent(
         dragState.sourceColumnId != column.id && targetColumnId == column.id
     val background = when {
         isDropTarget -> colorResource(id = R.color.shape_secondary)
-        isToday -> colorResource(R.color.shape_secondary)
-        calendar -> colorResource(R.color.background_primary)
         column.backgroundColor != null -> light(column.backgroundColor!!)
         else -> colorResource(id = R.color.shape_tertiary)
     }
@@ -213,24 +211,32 @@ internal fun BoardColumnContent(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         stickyHeader(key = "board-label:${column.id}", contentType = "label") { _ ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(background)
-                    .onGloballyPositioned { coords ->
-                        val board = boardCoordsProvider()
-                        if (board != null && coords.isAttached) {
-                            labelBottom = board.localBoundingBoxOf(coords).bottom
-                            updateViewport()
-                        }
-                    }
-                    // Keep the same inset while pinned. A top contentPadding would scroll
-                    // away; placing it inside the sticky item leaves the full column touchable.
-                    .padding(top = 8.dp)
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
-            ) {
-                BoardColumnHeaderContent(column, columnDrag, boardCoordsProvider, onShiftLeft, onShiftRight)
+            val headerBounds = Modifier.onGloballyPositioned { coords ->
+                val board = boardCoordsProvider()
+                if (board != null && coords.isAttached) {
+                    labelBottom = board.localBoundingBoxOf(coords).bottom
+                    updateViewport()
+                }
+            }
+            if (calendar) {
+                CalendarDayHeader(
+                    column,
+                    isToday,
+                    modifier = headerBounds.background(colorResource(R.color.background_primary))
+                )
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(background)
+                        .then(headerBounds)
+                        // Keep the same inset while pinned.
+                        .padding(top = 8.dp)
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                ) {
+                    BoardColumnHeaderContent(column, columnDrag, boardCoordsProvider, onShiftLeft, onShiftRight)
+                }
             }
         }
         items(column.cards, key = { "$BOARD_CARD_KEY_PREFIX${it.objectId}" }, contentType = { "card" }) { card ->

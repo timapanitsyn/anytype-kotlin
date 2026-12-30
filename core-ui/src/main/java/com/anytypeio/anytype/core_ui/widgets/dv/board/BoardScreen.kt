@@ -288,7 +288,7 @@ internal fun BoardScreen(
             )
     ) {
         Column(Modifier.fillMaxSize()) {
-            Spacer(Modifier.fillMaxWidth().height(12.dp).backgroundInput(scrollCoordinator, scrollKey, !dragState.isDragging))
+            Spacer(Modifier.fillMaxWidth().height(if (board.calendar != null) 4.dp else 12.dp).backgroundInput(scrollCoordinator, scrollKey, !dragState.isDragging))
             if (board.columns.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth().backgroundInput(scrollCoordinator, scrollKey, !dragState.isDragging),
                     contentAlignment = Alignment.Center) {
@@ -298,7 +298,8 @@ internal fun BoardScreen(
                 }
             } else {
                 val widthDp = with(density) { boardWidth.toDp() }
-                val trailingSpace = maxOf(16.dp, widthDp - 16.dp - COLUMN_WIDTH * board.columns.size - 12.dp * (board.columns.size - 1))
+                val columnGap = if (board.calendar != null) 0.dp else BOARD_COLUMN_GAP
+                val trailingSpace = maxOf(16.dp, widthDp - 16.dp - COLUMN_WIDTH * board.columns.size - columnGap * (board.columns.size - 1))
                 LazyRow(
                     state = lazyRowState,
                     modifier = Modifier.weight(1f).fillMaxWidth()
@@ -316,7 +317,7 @@ internal fun BoardScreen(
                             // reaches the column.
                             Column(
                                 Modifier.width(COLUMN_WIDTH).fillMaxHeight().then(
-                                    if (board.calendar != null) Modifier.calendarColumnDivider() else Modifier
+                                    if (board.calendar != null && index != board.columns.lastIndex) Modifier.calendarColumnDivider() else Modifier
                                 ).onGloballyPositioned { coords ->
                                     val boardCoordinates = boardCoords
                                     if (boardCoordinates != null && coords.isAttached) {
@@ -358,7 +359,7 @@ internal fun BoardScreen(
                                 Spacer(Modifier.fillMaxWidth().weight(1f)
                                     .backgroundInput(scrollCoordinator, scrollKey, !dragState.isDragging))
                             }
-                            Spacer(Modifier.width(if (index == board.columns.lastIndex) trailingSpace else 12.dp)
+                            Spacer(Modifier.width(if (index == board.columns.lastIndex) trailingSpace else columnGap)
                                 .fillMaxHeight().backgroundInput(scrollCoordinator, scrollKey, !dragState.isDragging))
                         }
                     }

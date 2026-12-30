@@ -155,7 +155,8 @@ internal fun BoardSwimlanesScreen(
     val flingDecay = rememberSplineBasedDecay<Float>()
     val xFling = remember(flingDecay) { BoardFlingBehavior(flingDecay) }
     val yFling = remember(flingDecay) { BoardFlingBehavior(flingDecay) }
-    val stride = with(density) { COLUMN_WIDTH.roundToPx() + BOARD_COLUMN_GAP.roundToPx() }
+    val columnGap = if (board.calendar != null) 0.dp else BOARD_COLUMN_GAP
+    val stride = with(density) { COLUMN_WIDTH.roundToPx() + columnGap.roundToPx() }
     val liveStride by rememberUpdatedState(stride)
 
     fun viewport(): Rect {
@@ -304,7 +305,7 @@ internal fun BoardSwimlanesScreen(
             )
     ) {
         val columnPx = with(density) { COLUMN_WIDTH.roundToPx() }
-        val gapPx = with(density) { BOARD_COLUMN_GAP.roundToPx() }
+        val gapPx = with(density) { columnGap.roundToPx() }
         val leadingPx = with(density) { BOARD_GUTTER.roundToPx() }
         val viewportWidthPx = constraints.maxWidth
         val contentWidth = 2L * leadingPx + (columnPx + gapPx).toLong() * board.columns.size - gapPx
@@ -381,6 +382,7 @@ internal fun BoardSwimlanesScreen(
                         BoardHorizontalSlots(
                             indices = visibleColumns.toList(),
                             offset = ::currentPanOffset,
+                            columnGap = columnGap,
                             modifier = Modifier.fillMaxWidth()
                                 .background(colorResource(R.color.background_primary))
                                 .onGloballyPositioned { coords ->
@@ -389,17 +391,26 @@ internal fun BoardSwimlanesScreen(
                                         headerBottom = owner.localBoundingBoxOf(coords).bottom
                                     }
                                 }
-                                .padding(top = 12.dp, bottom = 4.dp)
+                                .padding(top = if (board.calendar != null) 4.dp else 12.dp, bottom = 4.dp)
                         ) { index ->
                             val column = board.columns[index]
                             key(column.id) {
-                                SwimlaneColumnHeader(
-                                    column, columnDrag.takeIf { board.canReorderColumns }, { boardCoordinates },
-                                    boardColumnShift(columnIds, index, isRtl, board.canReorderColumns, onColumnOrderChanged),
-                                    boardColumnShift(columnIds, index, !isRtl, board.canReorderColumns, onColumnOrderChanged),
-                                    board.calendar != null,
-                                    board.calendar?.today?.toString() == column.id
-                                )
+                                val week = board.calendar
+                                if (week != null) {
+                                    CalendarDayHeader(
+                                        column,
+                                        isToday = week.today.toString() == column.id,
+                                        modifier = (if (index != board.columns.lastIndex) {
+                                            Modifier.calendarColumnDivider()
+                                        } else Modifier).padding(horizontal = 8.dp)
+                                    )
+                                } else {
+                                    SwimlaneColumnHeader(
+                                        column, columnDrag.takeIf { board.canReorderColumns }, { boardCoordinates },
+                                        boardColumnShift(columnIds, index, isRtl, board.canReorderColumns, onColumnOrderChanged),
+                                        boardColumnShift(columnIds, index, !isRtl, board.canReorderColumns, onColumnOrderChanged)
+                                    )
+                                }
                             }
                         }
                     }
@@ -425,7 +436,8 @@ internal fun BoardSwimlanesScreen(
                                     onCardClick = onCardClick,
                                     canCreateObject = canCreateObject,
                                     onCreateInCell = onCreateInCell,
-                                    calendar = board.calendar != null
+                                    calendar = board.calendar != null,
+                                    columnGap = columnGap
                                 )
                             }
                         }
@@ -435,6 +447,7 @@ internal fun BoardSwimlanesScreen(
                             BoardHorizontalSlots(
                                 indices = visibleColumns.toList(),
                                 offset = ::currentPanOffset,
+                                columnGap = columnGap,
                                 modifier = Modifier.fillMaxWidth()
                             ) { index ->
                                 val column = board.columns[index]
@@ -515,19 +528,11 @@ private fun SwimlaneColumnHeader(
     drag: BoardColumnDragState?,
     boardCoordinates: () -> LayoutCoordinates?,
     onShiftLeft: (() -> Unit)?,
-    onShiftRight: (() -> Unit)?,
-    calendar: Boolean,
-    isToday: Boolean
+    onShiftRight: (() -> Unit)?
 ) {
-    val background = when {
-        isToday -> colorResource(R.color.shape_secondary)
-        calendar -> colorResource(R.color.background_primary)
-        else -> column.backgroundColor?.let { light(it) } ?: colorResource(R.color.shape_tertiary)
-    }
     Row(
-        Modifier.width(COLUMN_WIDTH)
-            .then(if (calendar) Modifier.calendarColumnDivider() else Modifier.clip(RoundedCornerShape(8.dp)))
-            .background(background)
+        Modifier.width(COLUMN_WIDTH).clip(RoundedCornerShape(8.dp))
+            .background(column.backgroundColor?.let { light(it) } ?: colorResource(R.color.shape_tertiary))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -579,7 +584,8 @@ private fun SwimlaneCells(
     onCardClick: (Id) -> Unit,
     canCreateObject: Boolean,
     onCreateInCell: (Id, Id?) -> Unit,
-    calendar: Boolean
+    calendar: Boolean,
+    columnGap: Dp
 ) {
     val occupiedIndices = remember(lane.cells.keys, columnIndices) {
         lane.cells.keys.mapNotNull(columnIndices::get)
@@ -593,6 +599,7 @@ private fun SwimlaneCells(
         BoardHorizontalSlots(
             indices = visible,
             offset = panOffset,
+            columnGap = columnGap,
             modifier = Modifier.matchParentSize(),
             fillHeight = true
         ) { index ->
@@ -613,7 +620,11 @@ private fun SwimlaneCells(
             }
             Box(
                 Modifier.fillMaxSize()
-                    .then(if (calendar) Modifier.calendarColumnDivider() else Modifier.clip(RoundedCornerShape(12.dp)))
+                    .then(
+                        if (!calendar) Modifier.clip(RoundedCornerShape(12.dp))
+                        else if (index != columns.lastIndex) Modifier.calendarColumnDivider()
+                        else Modifier
+                    )
                     .background(tint)
                     .onGloballyPositioned { coordinates ->
                         val owner = boardCoordinates()
@@ -629,6 +640,7 @@ private fun SwimlaneCells(
         BoardHorizontalSlots(
             indices = stackIndices,
             offset = panOffset,
+            columnGap = columnGap,
             modifier = Modifier.fillMaxWidth(),
             minHeightPx = minHeightPx
         ) { index ->

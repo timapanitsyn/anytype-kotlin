@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 
 /** A viewport-width layout whose child coordinates come from the board's shared pan. */
@@ -15,6 +16,7 @@ internal fun BoardHorizontalSlots(
     modifier: Modifier = Modifier,
     minHeightPx: Int = 0,
     fillHeight: Boolean = false,
+    columnGap: Dp = BOARD_COLUMN_GAP,
     content: @Composable (Int) -> Unit
 ) {
     Layout(
@@ -26,7 +28,7 @@ internal fun BoardHorizontalSlots(
         }
     ) { measurables, constraints ->
         val width = COLUMN_WIDTH.roundToPx()
-        val stride = width + BOARD_COLUMN_GAP.roundToPx()
+        val stride = width + columnGap.roundToPx()
         val leading = BOARD_GUTTER.roundToPx()
         val columnConstraints = constraints.copy(
             minWidth = width,
