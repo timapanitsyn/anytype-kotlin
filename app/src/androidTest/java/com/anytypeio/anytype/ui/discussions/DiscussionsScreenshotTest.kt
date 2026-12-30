@@ -34,6 +34,9 @@ import androidx.fragment.app.testing.launchFragmentInContainer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.espresso.action.GeneralSwipeAction
+import androidx.test.espresso.action.Press
+import androidx.test.espresso.action.Swipe
 import androidx.test.platform.app.InstrumentationRegistry
 import com.anytypeio.anytype.R
 import com.anytypeio.anytype.core_models.Command
@@ -59,11 +62,13 @@ import com.anytypeio.anytype.domain.library.StorelessSubscriptionContainer
 import com.anytypeio.anytype.domain.multiplayer.ParticipantSubscriptionContainer
 import com.anytypeio.anytype.domain.multiplayer.UserPermissionProvider
 import com.anytypeio.anytype.features.sets.dv.awaitDataviewImeWindow
+import com.anytypeio.anytype.features.sets.dv.performDataviewNativeAction
 import com.anytypeio.anytype.feature_discussions.presentation.DiscussionHeader
 import com.anytypeio.anytype.feature_discussions.ui.DiscussionScreen
 import com.anytypeio.anytype.ui.settings.typography
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -102,6 +107,51 @@ class DiscussionsScreenshotTest {
         clickText("Отправленные")
         awaitText("Передвинуть подвесы ближе к центру стойки.")
         capture("discussions-07-sent.png")
+    }
+
+    @Test
+    fun historyInsertedAboveKeepsTopUntilTheReaderScrolls() = withFixture(progressiveHistory = true) { scenario ->
+        val initialHeader = touchBounds(SITE_TITLE, minimumTarget = 1)
+        clickText("Ещё 16 сообщений")
+        awaitText("Свернуть")
+
+        scenario.onFragment { it.releaseNewerHistory() }
+        val newestHeader = touchBounds(DiscussionsFixture.taskTitle, minimumTarget = 1)
+        assertEquals("The newer source should replace the first source at the top", initialHeader.top, newestHeader.top)
+        awaitFixture(scenario, "initial discussion history") { it.hasLoadedHistory }
+
+        val beforeSwipe = touchBounds(SITE_TITLE, minimumTarget = 1)
+        lateinit var root: View
+        val viewport = Rect()
+        var dragDistance = 0f
+        scenario.onFragment {
+            root = it.requireView()
+            assertTrue(root.getGlobalVisibleRect(viewport))
+            dragDistance = 72 * root.resources.displayMetrics.density
+        }
+        performDataviewNativeAction(root, GeneralSwipeAction(
+            Swipe.SLOW,
+            { floatArrayOf(viewport.exactCenterX(), viewport.exactCenterY()) },
+            { floatArrayOf(viewport.exactCenterX(), viewport.exactCenterY() - dragDistance) },
+            Press.FINGER
+        ))
+        settleScreenshotUi(InstrumentationRegistry.getInstrumentation())
+        val scrolled = touchBounds(SITE_TITLE, minimumTarget = 1)
+        assertTrue("The native swipe must move the feed", scrolled.top < beforeSwipe.top)
+
+        scenario.onFragment { it.addBackgroundSource() }
+        awaitFixture(scenario, "new background source") { it.hasBackgroundSource }
+        settleScreenshotUi(InstrumentationRegistry.getInstrumentation())
+        assertEquals("An insertion above the viewport must retain the user's offset",
+            scrolled.top, touchBounds(SITE_TITLE, minimumTarget = 1).top)
+
+        clickText("Все")
+        assertEquals("A tab visited for the first time starts at the top",
+            initialHeader.top, touchBounds(BACKGROUND_SOURCE_TITLE, minimumTarget = 1).top)
+        clickText("Входящие (")
+        awaitText("Фильтр")
+        assertEquals("Returning from another tab must restore the Inbox offset",
+            scrolled.top, touchBounds(SITE_TITLE, minimumTarget = 1).top)
     }
 
     @Test
@@ -237,6 +287,7 @@ class DiscussionsScreenshotTest {
     private fun withFixture(
         startOnHome: Boolean = false,
         compactHeaders: Boolean = false,
+        progressiveHistory: Boolean = false,
         block: (FragmentScenario<DiscussionsScreenshotFragment>) -> Unit
     ) = withScreenshotAccessibility {
         val originalLocale = Locale.getDefault()
@@ -248,6 +299,7 @@ class DiscussionsScreenshotTest {
                 fragmentArgs = Bundle().apply {
                     putBoolean(START_ON_HOME, startOnHome)
                     putBoolean(COMPACT_HEADERS, compactHeaders)
+                    putBoolean(PROGRESSIVE_HISTORY, progressiveHistory)
                 },
                 themeResId = R.style.AppTheme
             )
@@ -271,6 +323,18 @@ class DiscussionsScreenshotTest {
     }
 
     private fun clickText(text: String) = clickScreenshotNode(awaitText(text), text)
+
+    private fun awaitFixture(scenario: FragmentScenario<DiscussionsScreenshotFragment>, description: String,
+        ready: (DiscussionsScreenshotFragment) -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 8_000
+        do {
+            var observed = false
+            scenario.onFragment { observed = ready(it) }
+            if (observed) return
+            SystemClock.sleep(50)
+        } while (SystemClock.uptimeMillis() < deadline)
+        throw AssertionError("Expected $description")
+    }
 
     private fun awaitDraft(text: String) = awaitScreenshotNode("editable quick reply draft '$text'", 8_000) {
         it.isEditable && it.text?.toString().orEmpty() == text
@@ -321,6 +385,16 @@ class DiscussionsScreenshotFragment : Fragment() {
     private val sourceObjects = MutableStateFlow(DiscussionsFixture.objects)
     private val postedCommands = MutableStateFlow<List<Command.ChatCommand.AddMessage>>(emptyList())
     internal val sentCommands: List<Command.ChatCommand.AddMessage> get() = postedCommands.value
+    private val newerHistoryGate = CompletableDeferred<Unit>()
+    internal val hasLoadedHistory: Boolean get() = !fixtureViewModel.state.value.loading
+    internal val hasBackgroundSource: Boolean
+        get() = fixtureViewModel.state.value.entries.any { it.source.chat == BACKGROUND_SOURCE_CHAT }
+
+    internal fun releaseNewerHistory() { newerHistoryGate.complete(Unit) }
+
+    internal fun addBackgroundSource() {
+        sourceObjects.value = sourceObjects.value + fixtureSource(BACKGROUND_SOURCE_CHAT, BACKGROUND_SOURCE_TITLE)
+    }
 
     internal fun assignTaskTo(ids: List<Id>) {
         sourceObjects.value = DiscussionsFixture.objects.map { obj ->
@@ -332,11 +406,17 @@ class DiscussionsScreenshotFragment : Fragment() {
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val startOnHome = arguments?.getBoolean(START_ON_HOME) == true
         val compactHeaders = arguments?.getBoolean(COMPACT_HEADERS) == true
+        val progressiveHistory = arguments?.getBoolean(PROGRESSIVE_HISTORY) == true
         val taskTitle = if (compactHeaders) COMPACT_TASK_TITLE else DiscussionsFixture.taskTitle
         if (compactHeaders) {
             sourceObjects.value = DiscussionsFixture.objects.map { obj ->
                 if (obj[Relations.DISCUSSION_ID] == DiscussionsFixture.taskChat) obj + (Relations.NAME to taskTitle)
                 else obj
+            }
+        }
+        if (progressiveHistory) {
+            sourceObjects.value = DiscussionsFixture.objects + EXTRA_SOURCE_CHATS.mapIndexed { index, chat ->
+                fixtureSource(chat, "Старая группа ${index + 1}")
             }
         }
         showHome = startOnHome
@@ -357,7 +437,8 @@ class DiscussionsScreenshotFragment : Fragment() {
         val factory = object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return requireNotNull(modelClass.cast(createFixtureViewModel(
-                    context, sourceObjects, postedCommands, arguments?.getBoolean(MEMBERSHIP_FIXTURE) == true
+                    context, sourceObjects, postedCommands, arguments?.getBoolean(MEMBERSHIP_FIXTURE) == true,
+                    newerHistoryGate.takeIf { progressiveHistory }
                 )))
             }
         }
@@ -410,16 +491,29 @@ class DiscussionsScreenshotFragment : Fragment() {
 private val russianLocale = Locale.forLanguageTag("ru-RU")
 private const val START_ON_HOME = "startOnHome"
 private const val COMPACT_HEADERS = "compactHeaders"
+private const val PROGRESSIVE_HISTORY = "progressiveHistory"
+private const val SITE_CHAT = "site-chat"
+private const val SITE_TITLE = "Выезд на объект"
+private const val BACKGROUND_SOURCE_CHAT = "background-discussion-chat"
+private const val BACKGROUND_SOURCE_TITLE = "Новая группа после прокрутки"
+private val EXTRA_SOURCE_CHATS = List(12) { "older-discussion-chat-$it" }
 private const val COMPACT_TASK_TITLE = "Уточнить обмеры раздевалок и проверить размеры ниш у входа"
 private const val QUICK_REPLY_DRAFT = "Сняла обмеры у входа.\nПлан обновлю завтра."
 internal const val MEMBERSHIP_FIXTURE = "membershipFixture"
 internal const val ASSIGNED_COMMENT = "Прикрепила ведомость замеров"
 
+private fun fixtureSource(chat: Id, title: String): Struct = DiscussionsFixture.objects.first() + mapOf(
+    Relations.ID to "object-$chat",
+    Relations.NAME to title,
+    Relations.DISCUSSION_ID to chat
+)
+
 private fun createFixtureViewModel(
     context: Context,
     sourceObjects: MutableStateFlow<List<Struct>>,
     postedCommands: MutableStateFlow<List<Command.ChatCommand.AddMessage>>,
-    membershipFixture: Boolean
+    membershipFixture: Boolean,
+    newerHistoryGate: CompletableDeferred<Unit>?
 ): SpaceDiscussionsViewModel {
     val fixture = DiscussionsFixture
     val messages = if (membershipFixture) {
@@ -432,6 +526,22 @@ private fun createFixtureViewModel(
         )
         val deleted = assigned.copy(id = "deleted-comment", createdAt = assigned.createdAt + 1, deleted = true)
         fixture.messages + (fixture.taskChat to (fixture.taskMessages + assigned + deleted))
+    } else if (newerHistoryGate != null) {
+        val siteHistory = fixture.messages.getValue(SITE_CHAT)
+        val siteMention = siteHistory.last()
+        val siteContent = requireNotNull(siteMention.content)
+        val extraSiteHistory = List(16) { index ->
+            val id = "site-fixture-$index"
+            siteMention.copy(id = id, order = id, createdAt = siteMention.createdAt - index - 1,
+                content = siteContent.copy(text = "Дополнительное сообщение ${index + 1}"))
+        }
+        val latest = fixture.taskMessages.last()
+        val background = latest.copy(id = "background-fixture", order = "background-fixture", createdAt = latest.createdAt + 1)
+        val olderHistory = EXTRA_SOURCE_CHATS.mapIndexed { index, chat ->
+            val id = "older-message-$index"
+            chat to listOf(siteMention.copy(id = id, order = id, createdAt = siteMention.createdAt - 60L - index))
+        }.toMap()
+        fixture.messages + olderHistory + mapOf(SITE_CHAT to siteHistory + extraSiteHistory, BACKGROUND_SOURCE_CHAT to listOf(background))
     } else fixture.messages
     val repo = object : BlockRepository by mock<BlockRepository>() {
         private val postedMessages = mutableMapOf<Id, Chat.Message>()
@@ -453,8 +563,10 @@ private fun createFixtureViewModel(
             }
         }
 
-        override suspend fun getChatMessages(command: Command.ChatCommand.GetMessages) =
-            Command.ChatCommand.GetMessages.Response(messages.getValue(command.chat))
+        override suspend fun getChatMessages(command: Command.ChatCommand.GetMessages): Command.ChatCommand.GetMessages.Response {
+            if (command.chat == fixture.taskChat) newerHistoryGate?.await()
+            return Command.ChatCommand.GetMessages.Response(messages.getValue(command.chat))
+        }
 
         override suspend fun addChatMessage(command: Command.ChatCommand.AddMessage): Pair<Id, List<Event.Command.Chats>> {
             postedCommands.update { it + command }
@@ -473,7 +585,7 @@ private fun createFixtureViewModel(
     val chats = mock<ChatsDetailsSubscriptionContainer>()
     whenever(chats.get()).thenReturn(emptyList())
     val events = mock<ChatEventChannel>()
-    fixture.messages.keys.forEach { whenever(events.observe(it)).thenReturn(emptyFlow()) }
+    messages.keys.forEach { whenever(events.observe(it)).thenReturn(emptyFlow()) }
     val permissions = mock<UserPermissionProvider>()
     whenever(permissions.observe(fixture.space)).thenReturn(flowOf(SpaceMemberPermissions.WRITER))
     val config = mock<ConfigStorage>()

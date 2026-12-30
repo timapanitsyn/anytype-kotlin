@@ -92,7 +92,14 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
     onSource: (DiscussionsEntry) -> Unit, onMessage: (DiscussionsEntry) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     var filterMenu by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
+    val inboxListState = rememberLazyListState()
+    val sentListState = rememberLazyListState()
+    val allListState = rememberLazyListState()
+    val listState = when (state.tab) {
+        DiscussionsTab.INBOX -> inboxListState
+        DiscussionsTab.SENT -> sentListState
+        DiscussionsTab.ALL -> allListState
+    }
     val filtered = remember(state.entries, state.tab, state.unreadOnly, state.query, state.replyKey) { state.filtered }
     val groups = remember(filtered) { filtered.groupBy { it.source.chat }.values.toList() }
     val view = LocalView.current
@@ -170,7 +177,11 @@ internal fun SpaceDiscussionsScreen(vm: SpaceDiscussionsViewModel, onBack: () ->
                 Text(stringResource(empty), style = BodyCalloutRegular, color = colorResource(CoreR.color.text_secondary))
             }
         } else {
-            LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
+            LazyColumn(state = listState, modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 4.dp)) {
+                // At the top, anchor the existing inset instead of the first source, which can move
+                // down as history arrives. Once scrolled, Compose anchors the visible entry by key.
+                item(key = "feed-start") { Spacer(Modifier.height(4.dp)) }
                 groups.forEachIndexed { index, entries ->
                     val entry = entries.first()
                     val chat = entry.source.chat
