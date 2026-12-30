@@ -132,6 +132,7 @@ class InlineTaskCommentsDemoTest {
                 editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text)
             )
             awaitLabel(draft)
+            awaitReplyLayout(scenario)
             capture("inline-task-reply.png")
         } finally {
             scenario.close()
@@ -206,6 +207,30 @@ class InlineTaskCommentsDemoTest {
         error("The keyboard did not open for the inline reply")
     }
 
+    private fun awaitReplyLayout(scenario: FragmentScenario<InlineTaskCommentsDemoFragment>) {
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        val toolbar = Rect()
+        val editor = Rect()
+        var statusBottom = 0
+        var keyboardTop = 0
+        do {
+            scenario.onFragment { fragment ->
+                val root = fragment.requireView()
+                val decor = fragment.requireActivity().window.decorView
+                val insets = requireNotNull(ViewCompat.getRootWindowInsets(root))
+                statusBottom = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+                keyboardTop = decor.height - insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            }
+            awaitLabel("Задача: $TASK").getBoundsInScreen(toolbar)
+            awaitNode("focused comment composer") { it.isEditable && it.isFocused }
+                .getBoundsInScreen(editor)
+            val maximumGap = (toolbar.height() * 1.25f).toInt()
+            if (toolbar.top >= statusBottom && keyboardTop - editor.bottom in 0..maximumGap) return
+            SystemClock.sleep(80)
+        } while (SystemClock.uptimeMillis() < deadline)
+        error("Reply layout overlaps system insets. Toolbar=$toolbar, status=$statusBottom, editor=$editor, keyboard=$keyboardTop")
+    }
+
     private fun capture(fileName: String) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.waitForIdleSync()
@@ -232,7 +257,8 @@ class InlineTaskCommentsDemoFragment : Fragment() {
         val context = requireContext()
         val window = requireActivity().window
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        // Keep the Activity stationary; Compose consumes the IME inset once in the root.
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         val background = ContextCompat.getColor(context, CoreR.color.background_primary)
         val useDarkSystemIcons = ColorUtils.calculateLuminance(background) > 0.5
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -337,7 +363,7 @@ private fun TaskWithInlineComments() {
 
         Column(
             Modifier.fillMaxWidth()
-                .weight(1f, fill = false)
+                .weight(1f, fill = selectedComment != null)
                 .verticalScroll(scroll)
                 .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp)
         ) {
