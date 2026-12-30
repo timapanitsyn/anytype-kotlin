@@ -1,11 +1,19 @@
 package com.anytypeio.anytype.features.discussions
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +41,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,19 +54,27 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.testing.FragmentScenario
 import androidx.fragment.app.testing.launchFragmentInContainer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.anytypeio.anytype.R
+import com.anytypeio.anytype.core_models.Block
 import com.anytypeio.anytype.core_ui.R as CoreR
 import com.anytypeio.anytype.core_ui.views.BodyCalloutMedium
 import com.anytypeio.anytype.core_ui.views.BodyCalloutRegular
@@ -69,7 +86,12 @@ import com.anytypeio.anytype.core_ui.views.HeadlineSubheading
 import com.anytypeio.anytype.core_ui.views.HeadlineTitle
 import com.anytypeio.anytype.core_ui.widgets.toolbar.ObjectTopToolbar
 import com.anytypeio.anytype.feature_discussions.R as DiscussionR
+import com.anytypeio.anytype.ui.discussions.DiscussionsFixture
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,16 +101,109 @@ import org.junit.runner.RunWith
 class InlineTaskCommentsDemoTest {
     @Test
     fun captureInlineTaskComments() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val serviceInfo = automation.serviceInfo
+        val originalFlags = serviceInfo.flags
+        serviceInfo.flags = originalFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo = serviceInfo
         val scenario = launchFragmentInContainer<InlineTaskCommentsDemoFragment>(
             themeResId = R.style.AppTheme
         )
         try {
+            awaitLabel(TASK)
+            awaitLabel(DiscussionsFixture.taskUpdate)
+            awaitNode("inline comment composer") { it.isEditable }
             capture("inline-task-comments.png")
-            scenario.onFragment { it.longCommentExpanded = true }
+
+            click("Читать дальше")
+            awaitLabel("Свернуть")
             capture("inline-task-comments-expanded.png")
+
+            click("Ответить: " + anna.name)
+            awaitLabel("Ответ на комментарий")
+            awaitKeyboard(scenario)
+            val editor = awaitNode("focused comment composer") { it.isEditable && it.isFocused }
+            val draft = "Сверю замеры с планом после выезда."
+            val text = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, draft)
+            }
+            assertTrue(
+                "Cannot enter the local reply draft",
+                editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text)
+            )
+            awaitLabel(draft)
+            capture("inline-task-reply.png")
         } finally {
             scenario.close()
+            serviceInfo.flags = originalFlags
+            automation.serviceInfo = serviceInfo
         }
+    }
+
+    private fun click(label: String) {
+        val match = awaitLabel(label)
+        var target: AccessibilityNodeInfo? = match
+        while (target != null && !target.isClickable) target = target.parent
+        if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
+
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val bounds = Rect().also(match::getBoundsInScreen)
+        val downTime = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(
+                downTime, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0
+            )
+            try {
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                assertTrue("Cannot tap $label", automation.injectInputEvent(event, true))
+            } finally {
+                event.recycle()
+            }
+        }
+    }
+
+    private fun awaitLabel(label: String) = awaitNode(label) {
+        it.text?.toString() == label || it.contentDescription?.toString() == label
+    }
+
+    private fun awaitNode(
+        description: String,
+        matches: (AccessibilityNodeInfo) -> Boolean
+    ): AccessibilityNodeInfo {
+        fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null) return null
+            if (node.isVisibleToUser && matches(node) && !Rect().also(node::getBoundsInScreen).isEmpty) return node
+            for (index in 0 until node.childCount) {
+                val found = find(node.getChild(index))
+                if (found != null) return found
+            }
+            return null
+        }
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        do {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) automation.clearCache()
+            val match = automation.windows.asSequence()
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .firstNotNullOfOrNull { find(it.root) } ?: find(automation.rootInActiveWindow)
+            if (match != null) return match
+            SystemClock.sleep(80)
+        } while (SystemClock.uptimeMillis() < deadline)
+        error("No visible accessibility node for $description")
+    }
+
+    private fun awaitKeyboard(scenario: FragmentScenario<InlineTaskCommentsDemoFragment>) {
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        do {
+            var visible = false
+            scenario.onFragment { fragment ->
+                visible = ViewCompat.getRootWindowInsets(fragment.requireView())
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            }
+            if (visible) return
+            SystemClock.sleep(80)
+        } while (SystemClock.uptimeMillis() < deadline)
+        error("The keyboard did not open for the inline reply")
     }
 
     private fun capture(fileName: String) {
@@ -109,8 +224,6 @@ class InlineTaskCommentsDemoTest {
 }
 
 class InlineTaskCommentsDemoFragment : Fragment() {
-    internal var longCommentExpanded by mutableStateOf(false)
-
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -119,6 +232,7 @@ class InlineTaskCommentsDemoFragment : Fragment() {
         val context = requireContext()
         val window = requireActivity().window
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         val background = ContextCompat.getColor(context, CoreR.color.background_primary)
         val useDarkSystemIcons = ColorUtils.calculateLuminance(background) > 0.5
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -126,53 +240,80 @@ class InlineTaskCommentsDemoFragment : Fragment() {
             isAppearanceLightNavigationBars = useDarkSystemIcons
         }
         return ComposeView(context).apply {
-            setContent {
-                TaskWithInlineComments(
-                    longCommentExpanded = longCommentExpanded,
-                    toggleLongComment = { longCommentExpanded = !longCommentExpanded }
-                )
-            }
+            setContent { TaskWithInlineComments() }
         }
     }
 }
 
-private const val TASK = "Уточнить обмеры раздевалок"
+private const val TASK = DiscussionsFixture.taskTitle
 private const val PROJECT = "Фитнес-клуб"
 
 private data class Person(val name: String, val initials: String, val tint: Int)
 
-private data class DemoComment(val author: Person, val time: String, val body: String)
-
-private val maria = Person("Мария Котова", "МК", CoreR.color.palette_very_light_orange)
-private val ilya = Person("Илья Серов", "ИС", CoreR.color.palette_very_light_blue)
-private val anna = Person("Анна Волкова", "АВ", CoreR.color.palette_very_light_teal)
-
-private val comments = listOf(
-    DemoComment(
-        maria,
-        "Сегодня, 10:42",
-        "В женской раздевалке перепроверила нишу у входа — чистый размер 1240 мм."
-    ),
-    DemoComment(
-        ilya,
-        "Сегодня, 11:08",
-        "Спасибо. Тогда шкафчики оставляем в два ряда. Проверь ещё глубину ниши у душевых, чтобы заложить проход."
-    ),
-    DemoComment(
-        anna,
-        "Сегодня, 11:26",
-        "Завтра утром буду на объекте. Сниму глубину ниши у душевых и размеры между стенами после плитки. " +
-            "Если замеры разойдутся с планом, отмечу это на поэтажке и приложу фото."
-    )
+private data class DemoComment(
+    val author: Person,
+    val time: String,
+    val body: String,
+    val mention: IntRange? = null
 )
 
+private val people = DiscussionsFixture.participants.associate { member ->
+    val name = requireNotNull(member.name)
+    val tint = when (member.identity) {
+        DiscussionsFixture.account -> CoreR.color.palette_very_light_blue
+        "anna" -> CoreR.color.palette_very_light_teal
+        else -> CoreR.color.palette_very_light_orange
+    }
+    member.identity to Person(name, name.split(' ').joinToString("") { it.take(1) }, tint)
+}
+private val ilya = people.getValue(DiscussionsFixture.account)
+private val anna = people.getValue("anna")
+private val demoTime = DateTimeFormatter.ofPattern("'Сегодня,' HH:mm", Locale.forLanguageTag("ru-RU"))
+private val comments = DiscussionsFixture.taskMessages.map { message ->
+    val content = requireNotNull(message.content)
+    DemoComment(
+        author = people.getValue(message.creator),
+        time = demoTime.format(Instant.ofEpochSecond(message.createdAt).atZone(ZoneId.systemDefault())),
+        body = content.text,
+        mention = content.marks.firstOrNull { it.type == Block.Content.Text.Mark.Type.MENTION }?.range
+    )
+}
+
 @Composable
-private fun TaskWithInlineComments(longCommentExpanded: Boolean, toggleLongComment: () -> Unit) {
+private fun TaskWithInlineComments() {
     val ink = colorResource(CoreR.color.text_primary)
     var thread by remember { mutableStateOf(comments) }
     var draft by remember { mutableStateOf("") }
-    var replyTo by remember { mutableStateOf<Person?>(null) }
+    var replyTo by remember { mutableStateOf<DemoComment?>(null) }
+    var longCommentExpanded by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
     val composerFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val selectedComment = replyTo
+    val clearReply = {
+        focusManager.clearFocus()
+        keyboard?.hide()
+        replyTo = null
+    }
+    val send = {
+        val body = draft.trim()
+        val recipient = replyTo?.author?.name
+        val reply = if (recipient == null) body else "$recipient, $body"
+        thread = thread + DemoComment(ilya, "Только что", reply)
+        draft = ""
+        if (replyTo != null) clearReply()
+    }
+
+    LaunchedEffect(selectedComment) {
+        if (selectedComment != null) {
+            composerFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
+    LaunchedEffect(selectedComment, scroll.maxValue) {
+        if (selectedComment != null) scroll.scrollTo(scroll.maxValue)
+    }
 
     Column(
         Modifier.fillMaxSize()
@@ -184,7 +325,7 @@ private fun TaskWithInlineComments(longCommentExpanded: Boolean, toggleLongComme
         AndroidView(
             factory = { context ->
                 ObjectTopToolbar(context).apply {
-                    title.text = TASK
+                    title.text = "Обмеры раздевалок"
                     title.contentDescription = "Задача: $TASK"
                     status.setImageResource(CoreR.drawable.ic_synced_8)
                     back.contentDescription = "Назад"
@@ -196,8 +337,9 @@ private fun TaskWithInlineComments(longCommentExpanded: Boolean, toggleLongComme
 
         Column(
             Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 24.dp)
+                .weight(1f, fill = false)
+                .verticalScroll(scroll)
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp)
         ) {
             Row(verticalAlignment = Alignment.Top) {
                 Image(
@@ -208,7 +350,7 @@ private fun TaskWithInlineComments(longCommentExpanded: Boolean, toggleLongComme
                 Spacer(Modifier.width(10.dp))
                 Text(TASK, style = HeadlineTitle, color = ink)
             }
-            Spacer(Modifier.height(17.dp))
+            Spacer(Modifier.height(12.dp))
 
             TaskProperty("Проект", CoreR.drawable.ic_relation_format_object_small) {
                 Text(PROJECT, style = BodyCalloutRegular, color = ink)
@@ -234,48 +376,53 @@ private fun TaskWithInlineComments(longCommentExpanded: Boolean, toggleLongComme
             TaskProperty("Срок", CoreR.drawable.ic_relation_format_date_small) {
                 Text("14 января", style = BodyCalloutRegular, color = ink)
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
-                "Сверить фактические размеры ниш и проходов в обеих раздевалках. " +
-                    "Обновить обмерный план перед расстановкой шкафчиков.",
+                "Сверить размеры ниш и проходов в раздевалках. Обновить обмерный план.",
                 style = BodyRegular,
                 color = ink
             )
-            Spacer(Modifier.height(24.dp))
-            HorizontalDivider(color = colorResource(CoreR.color.shape_secondary))
             Spacer(Modifier.height(17.dp))
-            Text("Комментарии", style = HeadlineSubheading, color = ink)
+            HorizontalDivider(color = colorResource(CoreR.color.shape_secondary))
             Spacer(Modifier.height(14.dp))
+            Text("Комментарии", style = HeadlineSubheading, color = ink)
+            Spacer(Modifier.height(12.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                thread.forEachIndexed { index, comment ->
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                thread.forEach { comment ->
+                    val canExpand = comment.body == DiscussionsFixture.threadReply
                     InlineComment(
                         comment = comment,
-                        expanded = index != comments.lastIndex || longCommentExpanded,
-                        toggleBody = toggleLongComment.takeIf { index == comments.lastIndex },
-                        onReply = {
-                            replyTo = comment.author
-                            composerFocus.requestFocus()
-                        }
+                        expanded = !canExpand || longCommentExpanded,
+                        toggleBody = if (canExpand) {
+                            { longCommentExpanded = !longCommentExpanded }
+                        } else null,
+                        onReply = { replyTo = comment }
                     )
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            CommentComposer(
-                draft = draft,
-                onDraftChange = { draft = it },
-                replyTo = replyTo,
-                clearReply = { replyTo = null },
-                focusRequester = composerFocus,
-                onSend = {
-                    val body = draft.trim()
-                    val recipient = replyTo
-                    val reply = if (recipient == null) body else recipient.name + ", " + body
-                    thread = thread + DemoComment(ilya, "Только что", reply)
-                    draft = ""
-                    replyTo = null
-                }
-            )
+            if (selectedComment == null) {
+                Spacer(Modifier.height(12.dp))
+                CommentComposer(
+                    draft = draft,
+                    onDraftChange = { draft = it },
+                    focusRequester = composerFocus,
+                    onSend = send
+                )
+            }
+        }
+        if (selectedComment != null) {
+            HorizontalDivider(color = colorResource(CoreR.color.shape_secondary))
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                ReplyTarget(selectedComment, onClear = clearReply)
+                CommentComposer(
+                    draft = draft,
+                    onDraftChange = { draft = it },
+                    focusRequester = composerFocus,
+                    onSend = send,
+                    placeholder = "Написать ответ…"
+                )
+            }
         }
     }
 }
@@ -283,7 +430,7 @@ private fun TaskWithInlineComments(longCommentExpanded: Boolean, toggleLongComme
 @Composable
 private fun TaskProperty(label: String, icon: Int, value: @Composable () -> Unit) {
     val muted = colorResource(CoreR.color.text_secondary)
-    Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.width(148.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(16.dp), tint = muted)
             Spacer(Modifier.width(8.dp))
@@ -324,8 +471,13 @@ private fun InlineComment(
                     )
                 }
             }
+            val accent = colorResource(CoreR.color.control_accent)
+            val body = buildAnnotatedString {
+                append(comment.body)
+                comment.mention?.let { addStyle(SpanStyle(color = accent), it.first, it.last) }
+            }
             Text(
-                comment.body,
+                body,
                 style = BodyCalloutRegular,
                 color = ink,
                 maxLines = if (expanded) Int.MAX_VALUE else 3,
@@ -345,35 +497,43 @@ private fun InlineComment(
 }
 
 @Composable
+private fun ReplyTarget(comment: DemoComment, onClear: () -> Unit) {
+    val muted = colorResource(CoreR.color.text_secondary)
+    val ink = colorResource(CoreR.color.text_primary)
+    Row(
+        Modifier.fillMaxWidth().padding(start = 42.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Ответ на комментарий", style = Caption1Regular, color = muted)
+            Text(comment.author.name, style = Caption1Medium, color = ink)
+            Text(
+                comment.body,
+                style = Caption1Regular,
+                color = muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            painterResource(DiscussionR.drawable.ic_chat_close_chat_box_reply),
+            contentDescription = "Отменить ответ",
+            modifier = Modifier.clip(CircleShape).clickable(onClick = onClear).size(24.dp),
+            tint = muted
+        )
+    }
+}
+
+@Composable
 private fun CommentComposer(
     draft: String,
     onDraftChange: (String) -> Unit,
-    replyTo: Person?,
-    clearReply: () -> Unit,
     focusRequester: FocusRequester,
-    onSend: () -> Unit
+    onSend: () -> Unit,
+    placeholder: String = "Написать комментарий…"
 ) {
     val ink = colorResource(CoreR.color.text_primary)
     val muted = colorResource(CoreR.color.text_secondary)
-    if (replyTo != null) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 42.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "Ответ для " + replyTo.name,
-                modifier = Modifier.weight(1f),
-                style = Caption1Medium,
-                color = muted
-            )
-            Icon(
-                painterResource(DiscussionR.drawable.ic_chat_close_chat_box_reply),
-                contentDescription = "Отменить ответ",
-                modifier = Modifier.clip(CircleShape).clickable(onClick = clearReply).size(24.dp),
-                tint = muted
-            )
-        }
-    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         PersonAvatar(ilya)
         Spacer(Modifier.width(10.dp))
@@ -396,7 +556,7 @@ private fun CommentComposer(
                 ) {
                     Box(Modifier.weight(1f)) {
                         if (draft.isEmpty()) {
-                            Text("Написать комментарий…", style = BodyCalloutRegular, color = muted)
+                            Text(placeholder, style = BodyCalloutRegular, color = muted)
                         }
                         input()
                     }
