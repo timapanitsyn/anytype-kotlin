@@ -63,6 +63,17 @@ internal fun CalendarWeekToolbar(week: Viewer.Board.Week, navigate: (Int) -> Uni
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Text(
+            text = range,
+            modifier = Modifier.weight(1f).padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
+            color = colorResource(R.color.text_primary),
+            style = Title2,
+            textAlign = TextAlign.Start,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        WeekArrow(Strings.string.dataview_calendar_previous_week, right = rtl) { navigate(-1) }
         Box(
             modifier = Modifier.sizeIn(minWidth = 48.dp, maxWidth = 96.dp, minHeight = 48.dp)
                 .clip(CircleShape)
@@ -79,17 +90,6 @@ internal fun CalendarWeekToolbar(week: Viewer.Board.Week, navigate: (Int) -> Uni
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            text = range,
-            modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp),
-            color = colorResource(R.color.text_primary),
-            style = Title2,
-            textAlign = TextAlign.Center,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
-        )
-        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        WeekArrow(Strings.string.dataview_calendar_previous_week, right = rtl) { navigate(-1) }
         WeekArrow(Strings.string.dataview_calendar_next_week, right = !rtl) { navigate(1) }
     }
 }
