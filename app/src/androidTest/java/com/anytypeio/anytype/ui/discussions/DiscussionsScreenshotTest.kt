@@ -107,7 +107,8 @@ class DiscussionsScreenshotTest {
         val sent = "Отправленные"
         val all = "Все"
 
-        touchBounds(inbox, minimumTarget)
+        // Android can omit the click action for the already selected tab. Measure it once All is selected.
+        awaitText(inbox)
         touchBounds("Непрочитанные", minimumTarget)
         touchBounds("Поиск", minimumTarget)
         val sentBounds = touchBounds(sent, minimumTarget)
@@ -123,6 +124,7 @@ class DiscussionsScreenshotTest {
         awaitText("8 сообщ.")
         val inboxBounds = touchBounds(inbox, minimumTarget)
         tapScreenshotPoint(inboxBounds.exactCenterX(), inboxBounds.bottom - edgeInset, inbox)
+        awaitText("Непрочитанные")
         val currentSource = touchBounds(COMPACT_TASK_TITLE, minimumTarget)
         tapScreenshotPoint(currentSource.right - edgeInset, currentSource.exactCenterY(), COMPACT_TASK_TITLE)
         scenario.onFragment { assertEquals(DiscussionsFixture.taskChat, it.openedSource) }

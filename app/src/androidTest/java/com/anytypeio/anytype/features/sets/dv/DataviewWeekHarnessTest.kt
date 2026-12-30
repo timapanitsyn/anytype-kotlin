@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DataviewWeekHarnessTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val automation by lazy { instrumentation.uiAutomation }
 
     @Test
     fun navigateWeeksAndCaptureCurrentWeek() {
@@ -54,7 +55,8 @@ class DataviewWeekHarnessTest {
 
     private fun tap(fixture: DataviewWeekHarnessFragment, labelId: Int) {
         val label = checkDataviewMain { fixture.board.context.getString(labelId) }
-        val bounds = awaitVisible(label, clickable = true)
+        // The icon may be a separate accessibility node inside the clickable toolbar button.
+        val bounds = awaitVisible(label)
         performDataviewNativeAction(fixture.board, GeneralClickAction(
             Tap.SINGLE,
             { floatArrayOf(bounds.exactCenterX(), bounds.exactCenterY()) },
@@ -62,13 +64,14 @@ class DataviewWeekHarnessTest {
         ))
     }
 
-    private fun awaitVisible(label: String, clickable: Boolean = false): Rect {
+    private fun awaitVisible(label: String): Rect {
         fun find(node: AccessibilityNodeInfo?): Rect? {
             if (node == null) return null
             val matches = label in node.text?.toString().orEmpty().lines() ||
                 label in node.contentDescription?.toString().orEmpty().lines()
-            if (matches && node.refresh() && node.isVisibleToUser && (!clickable || node.isClickable)) {
-                return Rect().also(node::getBoundsInScreen)
+            if (matches && node.refresh() && node.isVisibleToUser) {
+                val bounds = Rect().also(node::getBoundsInScreen)
+                if (!bounds.isEmpty) return bounds
             }
             for (index in 0 until node.childCount) {
                 find(node.getChild(index))?.let { return it }
@@ -78,7 +81,7 @@ class DataviewWeekHarnessTest {
 
         val deadline = SystemClock.uptimeMillis() + 5_000
         do {
-            find(instrumentation.uiAutomation.rootInActiveWindow)?.let { return it }
+            find(automation.rootInActiveWindow)?.let { return it }
             SystemClock.sleep(50)
         } while (SystemClock.uptimeMillis() < deadline)
         throw AssertionError("Week did not expose a visible accessibility node for '$label'")
@@ -86,7 +89,7 @@ class DataviewWeekHarnessTest {
 
     private fun captureScreen() {
         instrumentation.waitForIdleSync()
-        val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        val screenshot = requireNotNull(automation.takeScreenshot())
         try {
             val file = File(instrumentation.targetContext.filesDir, "dataview-week.png")
             file.outputStream().use { assertTrue(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it)) }
