@@ -6,7 +6,13 @@ import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import com.anytypeio.anytype.R
 import com.anytypeio.anytype.core_models.ui.ObjectIcon
@@ -17,6 +23,7 @@ import com.anytypeio.anytype.presentation.sets.model.Viewer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.anytypeio.anytype.core_ui.R as CoreR
 
 /** Supplies deterministic calendar models to the same widget used by ObjectSetFragment. */
 class DataviewWeekHarnessFragment : Fragment() {
@@ -38,7 +45,23 @@ class DataviewWeekHarnessFragment : Fragment() {
             }
             setBoard(week())
         }
-        return board
+        val window = requireActivity().window
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val surface = ContextCompat.getColor(context, CoreR.color.background_primary)
+        val lightSurface = ColorUtils.calculateLuminance(surface) > 0.5
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = lightSurface
+            isAppearanceLightNavigationBars = lightSurface
+        }
+        return FrameLayout(context).apply {
+            setBackgroundColor(surface)
+            addView(board, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsetsCompat.CONSUMED
+            }
+        }
     }
 
     private fun week(): Viewer.Board {
