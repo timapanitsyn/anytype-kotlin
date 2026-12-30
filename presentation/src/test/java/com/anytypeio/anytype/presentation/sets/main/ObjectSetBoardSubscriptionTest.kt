@@ -176,7 +176,8 @@ class ObjectSetBoardSubscriptionTest : ObjectSetViewModelTestSetup() {
         verify(boardRecordsSubscriptionContainer, atLeastOnce()).observe(argThat {
             columns.map { it.columnId }.toSet() == setOf(BOARD_EMPTY_GROUP_ID, "tag1", "tag2") &&
                 columns.filterNot { it.columnId == BOARD_EMPTY_GROUP_ID }.all {
-                    it.filter.condition == DVFilterCondition.IN && it.filter.value == listOf(it.columnId)
+                    val filter = it.filters.singleOrNull()
+                    filter?.condition == DVFilterCondition.IN && filter.value == listOf(it.columnId)
                 }
         })
         val state = assertIs<DataViewViewState.Collection.Default>(vm.currentViewer.value)
