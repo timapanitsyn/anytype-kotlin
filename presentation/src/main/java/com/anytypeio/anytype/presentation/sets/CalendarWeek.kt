@@ -20,7 +20,12 @@ internal fun weekStart(date: LocalDate, locale: Locale = Locale.getDefault()): L
     date.with(previousOrSame(WeekFields.of(locale).firstDayOfWeek))
 
 internal fun weekDays(start: LocalDate, showWeekends: Boolean = true): List<LocalDate> =
-    (0L..6L).map(start::plusDays).filter { showWeekends || !it.isWeekend() }
+    buildList(7) {
+        repeat(7) { offset ->
+            val day = start.plusDays(offset.toLong())
+            if (showWeekends || !day.isWeekend()) add(day)
+        }
+    }
 
 internal fun LocalDate.isWeekend(): Boolean =
     dayOfWeek == DayOfWeek.SATURDAY || dayOfWeek == DayOfWeek.SUNDAY
@@ -33,8 +38,15 @@ internal fun calendarColumnQueries(
     showWeekends: Boolean = true,
     subscriptionPrefix: String
 ): List<BoardRecordsSubscriptionContainer.Column> {
+    var nextDay: LocalDate? = null
+    var nextStart = 0L
     val days = weekDays(start, showWeekends).map { day ->
         val id = day.toString()
+        // Adjacent days share one boundary. Recompute after a hidden weekend.
+        val firstSecond = if (day == nextDay) nextStart else day.atStartOfDay(zone).toEpochSecond()
+        val tomorrow = day.plusDays(1)
+        nextDay = tomorrow
+        nextStart = tomorrow.atStartOfDay(zone).toEpochSecond()
         BoardRecordsSubscriptionContainer.Column(
             subscription = "$subscriptionPrefix-$id",
             columnId = id,
@@ -45,14 +57,14 @@ internal fun calendarColumnQueries(
                     relationFormat = RelationFormat.DATE,
                     includeTime = true,
                     condition = DVFilterCondition.GREATER_OR_EQUAL,
-                    value = day.atStartOfDay(zone).toEpochSecond().toDouble()
+                    value = firstSecond.toDouble()
                 ),
                 DVFilter(
                     relation = key,
                     relationFormat = RelationFormat.DATE,
                     includeTime = true,
                     condition = DVFilterCondition.LESS_OR_EQUAL,
-                    value = (day.plusDays(1).atStartOfDay(zone).toEpochSecond() - 1).toDouble()
+                    value = (nextStart - 1).toDouble()
                 )
             )
         )

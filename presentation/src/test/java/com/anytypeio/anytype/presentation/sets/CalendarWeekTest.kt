@@ -62,6 +62,22 @@ class CalendarWeekTest {
     }
 
     @Test
+    fun `weekday boundaries skip a hidden weekend across a clock change`() {
+        val friday = LocalDate.of(2026, 10, 30)
+        val zone = ZoneId.of("America/New_York")
+        val queries = calendarColumnQueries(
+            friday, "due", zone, showUndated = false, showWeekends = false, subscriptionPrefix = "test"
+        )
+        val days = listOf(0L, 3L, 4L, 5L, 6L).map(friday::plusDays)
+        assertEquals(days.map { it.toString() }, queries.map { it.columnId })
+        queries.zip(days).forEach { (query, day) ->
+            val first = day.atStartOfDay(zone).toEpochSecond()
+            val last = day.plusDays(1).atStartOfDay(zone).toEpochSecond() - 1
+            assertEquals(listOf(first.toDouble(), last.toDouble()), query.filters.map { it.value })
+        }
+    }
+
+    @Test
     fun `undated subscription is first and keeps its identity across weeks`() {
         val start = LocalDate.of(2027, 1, 11)
         val zone = ZoneId.of("Asia/Yekaterinburg")
