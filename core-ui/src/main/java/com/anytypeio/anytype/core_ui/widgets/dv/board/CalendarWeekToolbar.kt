@@ -47,10 +47,13 @@ import com.anytypeio.anytype.presentation.sets.model.Viewer
 @Composable
 internal fun CalendarWeekToolbar(week: Viewer.Board.Week, navigate: (Int) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
-    val range = remember(week.firstDay, locale) {
+    val formatter = remember(locale) {
         DateIntervalFormat.getInstance("yMMMd", locale).apply {
             timeZone = TimeZone.getTimeZone("UTC")
-        }.format(
+        }
+    }
+    val range = remember(week.firstDay, formatter) {
+        formatter.format(
             DateInterval(
                 week.firstDay.toEpochDay() * 86_400_000,
                 week.firstDay.plusDays(6).toEpochDay() * 86_400_000
@@ -77,9 +80,8 @@ internal fun CalendarWeekToolbar(week: Viewer.Board.Week, navigate: (Int) -> Uni
         Box(
             modifier = Modifier.sizeIn(minWidth = 48.dp, maxWidth = 96.dp, minHeight = 48.dp)
                 .clip(CircleShape)
-                .background(colorResource(R.color.background_secondary))
                 .clickable(role = Role.Button) { navigate(0) }
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
