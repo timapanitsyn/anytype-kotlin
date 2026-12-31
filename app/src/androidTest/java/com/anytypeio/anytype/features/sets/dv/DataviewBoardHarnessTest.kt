@@ -32,6 +32,22 @@ import org.junit.runner.RunWith
 /** Tests the integrated production Board, retaining native pointer and animation handling. */
 @RunWith(AndroidJUnit4::class)
 class DataviewBoardHarnessTest {
+    @Test fun addButtonFollowsLastCardAndCreatesInItsColumn() = withBoard(2) { scenario ->
+        lateinit var fixture: DataviewBoardHarnessFragment
+        val requests = mutableListOf<String>()
+        scenario.onFragment {
+            fixture = it
+            it.board.onCreateInColumn = { id -> requests.add(id) }
+        }
+        val label = fixture.getString(com.anytypeio.anytype.core_ui.R.string.dataview_board_new_object)
+        val lastCard = textBounds("Runtime card A-1")
+        assertNull(visibleTextBounds(label))
+        scenario.onFragment { it.board.canCreateObject = true }
+        textBounds(label) { it.top >= lastCard.bottom }
+        tapText(fixture, label)
+        scenario.onFragment { assertEquals(listOf(it.model.columns.single().id), requests) }
+    }
+
     @Test fun captureProjectBoardSwimlanes() = withBoard(1) { scenario ->
         lateinit var fixture: DataviewBoardHarnessFragment
         scenario.onFragment {
@@ -542,7 +558,8 @@ class DataviewBoardHarnessTest {
         // The platform text search can miss Compose's virtual accessibility descendants.
         // A placed node can keep its cached bounds after the board pans without changing its text.
         val match = accessibilityNodes().firstOrNull {
-            text in it.text?.toString().orEmpty().lines() && it.refresh() && it.isVisibleToUser
+            (text in it.text?.toString().orEmpty().lines() || it.contentDescription?.toString() == text) &&
+                it.refresh() && it.isVisibleToUser
         }
         return match?.let { Rect().also(it::getBoundsInScreen) }
     }

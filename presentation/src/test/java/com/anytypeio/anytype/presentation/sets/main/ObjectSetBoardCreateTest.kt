@@ -16,6 +16,10 @@ import com.anytypeio.anytype.domain.base.Either
 import com.anytypeio.anytype.domain.dataview.interactor.CreateDataViewObject
 import com.anytypeio.anytype.core_models.multiplayer.SpaceMemberPermissions
 import com.anytypeio.anytype.presentation.sets.BOARD_EMPTY_GROUP_ID
+import com.anytypeio.anytype.presentation.sets.DataViewViewState
+import com.anytypeio.anytype.presentation.sets.state.DefaultObjectStateReducer
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -92,6 +96,54 @@ class ObjectSetBoardCreateTest : ObjectSetViewModelTestSetup() {
             name = "Space Default Type",
             spaceId = SpaceId(defaultSpace)
         )
+    }
+
+    @Test
+    fun `inline status board uses the target type when page details omit its key`() = runTest {
+        val target = "task-type"
+        val viewer = DVViewer(
+            id = boardViewerId, name = "Sprint", type = Block.Content.DataView.Viewer.Type.BOARD,
+            sorts = emptyList(), filters = emptyList(), viewerRelations = emptyList(),
+            groupRelationKey = groupRelationKey
+        )
+        val inline = StubDataView(views = listOf(viewer), targetObjectId = target)
+        blockId = inline.id
+        stateReducer = DefaultObjectStateReducer(inlineBlockId = inline.id)
+        val task = mapOf(
+            Relations.ID to target, Relations.NAME to "Tasks",
+            Relations.LAYOUT to ObjectType.Layout.OBJECT_TYPE.code.toDouble()
+        )
+        storeOfObjectTypes.set(target, task + mapOf(
+            Relations.UNIQUE_KEY to "task-key",
+            Relations.RECOMMENDED_LAYOUT to ObjectType.Layout.TODO.code.toDouble()
+        ))
+        stubOpenObject(
+            doc = listOf(StubTitle(), inline),
+            details = ObjectViewDetails(mapOf(
+                root to mapOf(Relations.ID to root, Relations.LAYOUT to ObjectType.Layout.BASIC.code.toDouble()),
+                target to task
+            ))
+        )
+        stringResourceProvider.stub { on { getKanbanEmptyColumnTitle() } doReturn "No value" }
+        boardGroupSubscriptionContainer.stub {
+            on { observe(any()) } doReturn flowOf(
+                listOf(DataViewGroup(id = "g1", value = DataViewGroup.Value.Status("opt1")))
+            )
+        }
+        boardRecordsSubscriptionContainer.stub { on { observe(any()) } doReturn flowOf(emptyMap()) }
+        stubCreateDataViewObject()
+        val vm = givenViewModel()
+        vm.onStart(view = boardViewerId)
+        advanceUntilIdle()
+        assertTrue(assertIs<DataViewViewState.Set.Default>(vm.currentViewer.value).isCreateObjectAllowed)
+        vm.onBoardCreateObjectInColumn("g1")
+        advanceUntilIdle()
+        verifyBlocking(createDataViewObject, times(1)) {
+            async(argThat {
+                this is CreateDataViewObject.Params.SetByType && type == TypeKey("task-key") &&
+                    prefilled[groupRelationKey] == listOf("opt1")
+            })
+        }
     }
 
     @Test

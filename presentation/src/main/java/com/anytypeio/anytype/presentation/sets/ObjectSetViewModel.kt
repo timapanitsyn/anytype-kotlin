@@ -1944,7 +1944,8 @@ class ObjectSetViewModel(
                         )
                     }
                     else -> {
-                        val (defType, _) = objectState.getActiveViewTypeAndTemplate(
+                        val creationState = objectState.withInlineBoardType(viewer)
+                        val (defType, _) = creationState.getActiveViewTypeAndTemplate(
                             vmParams.ctx, viewer, storeOfObjectTypes
                         )
                         DataViewViewState.Set.Default(
@@ -2911,6 +2912,22 @@ class ObjectSetViewModel(
      */
     fun onBoardCreateObjectInColumn(columnId: Id) = onBoardCreateObjectInCell(columnId, null)
 
+    // An inline page may carry just the target's title and layout. Resolve the same
+    // type for the column button and the create action without changing page details.
+    private suspend fun ObjectState.DataView.Set.withInlineBoardType(viewer: DVViewer?): ObjectState.DataView.Set {
+        if (!isInline || viewer?.type != DVViewerType.BOARD) return this
+        val source = getSetOfValue(vmParams.ctx).singleOrNull() ?: return this
+        val partial = details.getObject(source)
+        if (details.getTypeObject(source) != null || partial?.isDeleted == true ||
+            partial?.isArchived == true || partial?.layout == ObjectType.Layout.RELATION
+        ) return this
+        val type = storeOfObjectTypes.get(source) ?: return this
+        if (type.isDeleted == true || type.isArchived == true || type.layout != ObjectType.Layout.OBJECT_TYPE ||
+            type.map[Relations.UNIQUE_KEY] !is String
+        ) return this
+        return copy(details = details.copy(details = details.details + (source to type.map)))
+    }
+
     fun onBoardCreateObjectInCell(columnId: Id, laneId: Id?) {
         Timber.d("onBoardCreateObjectInColumn, columnId:[$columnId]")
         if (!isOwnerOrEditor) {
@@ -2995,7 +3012,7 @@ class ObjectSetViewModel(
                         )
                     is ObjectState.DataView.Set ->
                         proceedWithCreatingSetObject(
-                            currentState = state,
+                            currentState = state.withInlineBoardType(viewer),
                             templateChosenBy = null,
                             extraPrefilled = extraPrefilled
                         )
