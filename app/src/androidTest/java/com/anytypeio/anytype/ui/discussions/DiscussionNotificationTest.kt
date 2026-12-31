@@ -2,14 +2,24 @@ package com.anytypeio.anytype.ui.discussions
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.testing.launchFragmentInContainer
 import androidx.lifecycle.ViewModelStore
@@ -23,14 +33,17 @@ import com.anytypeio.anytype.device.ChatNotificationTarget
 import com.anytypeio.anytype.device.takeChatNotificationTarget
 import com.anytypeio.anytype.device.toIntent
 import com.anytypeio.anytype.feature_discussions.presentation.DiscussionHeader
+import com.anytypeio.anytype.feature_discussions.presentation.DiscussionInputMode
 import com.anytypeio.anytype.feature_discussions.presentation.DiscussionView
 import com.anytypeio.anytype.feature_discussions.ui.DiscussionScreen
+import com.anytypeio.anytype.features.sets.dv.awaitDataviewImeWindow
 import com.anytypeio.anytype.navigation.navigateToPageDiscussion
 import com.anytypeio.anytype.ui.settings.typography
 import com.anytypeio.anytype.ui.vault.VaultFragment
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import com.anytypeio.anytype.localization.R as LocalizationR
@@ -88,6 +101,52 @@ class DiscussionNotificationTest {
     }
 
     @Test
+    fun lastTaskCommentStaysAboveComposerWithKeyboardOpen() = withScreenshotAccessibility {
+        val scenario = launchFragmentInContainer<DiscussionNotificationTestFragment>(
+            fragmentArgs = Bundle().apply { putBoolean(QUOTE_FIXTURE, true) },
+            themeResId = R.style.AppTheme
+        )
+        try {
+            val originalHeight = Rect().also(awaitText(LAST_COMMENT)::getBoundsInScreen).height()
+            val editor = awaitScreenshotNode("task comment editor", 8_000) { it.isEditable }
+            val editorBounds = Rect().also(editor::getBoundsInScreen)
+            tapScreenshotPoint(editorBounds.exactCenterX(), editorBounds.exactCenterY(), "Task comment editor")
+            awaitDataviewImeWindow(visible = true)
+
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val draft = "Reply draft"
+            instrumentation.sendStringSync(draft)
+            val focusedEditor = awaitScreenshotNode("focused reply draft", 8_000) {
+                it.isEditable && it.isFocused && it.text?.toString() == draft
+            }
+            focusedEditor.getBoundsInScreen(editorBounds)
+            val keyboardTop = instrumentation.uiAutomation.windows
+                .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                .minOf { window -> Rect().also(window::getBoundsInScreen).top }
+            assertTrue("The editor overlaps the keyboard", editorBounds.bottom <= keyboardTop)
+
+            val commentWithKeyboard = Rect().also(awaitText(LAST_COMMENT)::getBoundsInScreen)
+            val quoteWithKeyboard = Rect().also(awaitText("Reply to Reply author")::getBoundsInScreen)
+            assertEquals("The last comment is clipped while typing", originalHeight, commentWithKeyboard.height())
+            assertTrue("The last comment overlaps the reply banner", commentWithKeyboard.bottom <= quoteWithKeyboard.top)
+            assertTrue("The quote overlaps the editor", quoteWithKeyboard.bottom <= editorBounds.top)
+
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            awaitDataviewImeWindow(visible = false)
+            val commentWithoutKeyboard = Rect().also(awaitText(LAST_COMMENT)::getBoundsInScreen)
+            val quoteWithoutKeyboard = Rect().also(awaitText("Reply to Reply author")::getBoundsInScreen)
+            assertEquals(
+                "The last comment should stay anchored above its composer when the keyboard closes",
+                quoteWithKeyboard.top - commentWithKeyboard.bottom,
+                quoteWithoutKeyboard.top - commentWithoutKeyboard.bottom
+            )
+            awaitText(draft)
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
     fun nativeDiscussionUsesRussianCommentCountInflection() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext.russian()
         val resources = context.resources
@@ -117,6 +176,11 @@ class DiscussionNotificationTest {
 class DiscussionNotificationTestFragment : Fragment() {
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val activity = requireActivity()
+        val showQuote = arguments?.getBoolean(QUOTE_FIXTURE) == true
+        if (showQuote) {
+            WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+            activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         val rows = (1..70).map { index ->
             DiscussionView.Comment(
                 id = "comment-$index",
@@ -142,10 +206,18 @@ class DiscussionNotificationTestFragment : Fragment() {
             setContent {
                 CompositionLocalProvider(LocalActivityResultRegistryOwner provides activity) {
                     MaterialTheme(typography = typography) {
+                        var input by remember { mutableStateOf(TextFieldValue()) }
                         DiscussionScreen(
                             header = DiscussionHeader(title = TASK_TITLE, commentCount = rows.size),
                             comments = rows,
                             startAtMessage = arguments?.getString("message"),
+                            inputText = input,
+                            onInputValueChange = { value, _ -> input = value },
+                            inputMode = if (showQuote) {
+                                DiscussionInputMode.Reply(TARGET_REPLY_ID, TARGET_REPLY_TEXT, "Reply author")
+                            } else {
+                                DiscussionInputMode.Default
+                            },
                             onBackClicked = {}
                         )
                     }
@@ -163,5 +235,7 @@ private fun Context.russian(): Context = createConfigurationContext(Configuratio
 })
 
 private const val TASK_TITLE = "Reception fit-out task"
+private const val QUOTE_FIXTURE = "quote"
+private const val LAST_COMMENT = "Task comment 70"
 private const val TARGET_REPLY_ID = "nested-reply-24"
 private const val TARGET_REPLY_TEXT = "Exact reply from the notification"

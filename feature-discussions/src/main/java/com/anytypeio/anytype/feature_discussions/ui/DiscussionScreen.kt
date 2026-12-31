@@ -311,54 +311,45 @@ fun DiscussionScreen(
             onBackClicked = onBackClicked,
             modifier = Modifier.statusBarsPadding()
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+        DiscussionCommentList(
+            comments = comments,
+            startAtMessage = startAtMessage,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            onReplyComment = onReplyComment,
+            onReplyToReply = onReplyToReply,
+            onCopyText = onCopyText,
+            onDeleteComment = onDeleteComment,
+            onAddReaction = onAddReaction,
+            onToggleReaction = onToggleReaction,
+            onMentionClicked = onMentionClicked,
+            onLinkClicked = onLinkClicked,
+            onContentBlockClicked = onContentBlockClicked
+        )
+        Column(
+            modifier = Modifier.navigationBarsPadding().imePadding()
         ) {
-            DiscussionCommentList(
-                comments = comments,
-                startAtMessage = startAtMessage,
-                modifier = Modifier.fillMaxSize(),
-                onReplyComment = onReplyComment,
-                onReplyToReply = onReplyToReply,
-                onCopyText = onCopyText,
-                onDeleteComment = onDeleteComment,
-                onAddReaction = onAddReaction,
-                onToggleReaction = onToggleReaction,
-                onMentionClicked = onMentionClicked,
-                onLinkClicked = onLinkClicked,
-                onContentBlockClicked = onContentBlockClicked
-            )
-            Column(
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                if (mentionPanelState is MentionPanelState.Visible) {
-                    DiscussionMentionPanel(
-                        state = mentionPanelState,
-                        onMemberClicked = onMentionMemberClicked
-                    )
-                }
-                if (inputMode is DiscussionInputMode.Reply) {
-                    DiscussionReplyBanner(
-                        mode = inputMode,
-                        onClearReply = onClearReply
-                    )
-                }
-                DiscussionCommentInput(
-                    text = inputText,
-                    spans = spans,
-                    attachments = attachments,
-                    onValueChange = onInputValueChange,
-                    onSendClicked = onSendClicked,
-                    onMediaPicked = onMediaPicked,
-                    onFilePicked = onFilePicked,
-                    onClearAttachment = onClearAttachment,
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .imePadding()
+            if (mentionPanelState is MentionPanelState.Visible) {
+                DiscussionMentionPanel(
+                    state = mentionPanelState,
+                    onMemberClicked = onMentionMemberClicked
                 )
             }
+            if (inputMode is DiscussionInputMode.Reply) {
+                DiscussionReplyBanner(
+                    mode = inputMode,
+                    onClearReply = onClearReply
+                )
+            }
+            DiscussionCommentInput(
+                text = inputText,
+                spans = spans,
+                attachments = attachments,
+                onValueChange = onInputValueChange,
+                onSendClicked = onSendClicked,
+                onMediaPicked = onMediaPicked,
+                onFilePicked = onFilePicked,
+                onClearAttachment = onClearAttachment
+            )
         }
     }
 }
@@ -469,13 +460,15 @@ fun DiscussionCommentList(
     startAtMessage: Id? = null
 ) {
     val listState = rememberLazyListState()
+    // Keep the current scroll anchor above the composer as the list's height changes.
+    val newestFirst = remember(comments) { comments.asReversed() }
     var initialScrollDone by rememberSaveable(startAtMessage) { mutableStateOf(false) }
     var targetScrollDone by rememberSaveable(startAtMessage) { mutableStateOf(false) }
     var highlightedMessageId by remember(startAtMessage) { mutableStateOf<Id?>(null) }
 
     LaunchedEffect(comments, startAtMessage) {
         val targetIndex = if (startAtMessage != null && !targetScrollDone) {
-            comments.indexOfFirst { it.matchesMessage(startAtMessage) }
+            newestFirst.indexOfFirst { it.matchesMessage(startAtMessage) }
         } else {
             -1
         }
@@ -485,7 +478,7 @@ fun DiscussionCommentList(
             initialScrollDone = true
             highlightedMessageId = startAtMessage
         } else if (!initialScrollDone && comments.isNotEmpty()) {
-            listState.scrollToItem(comments.lastIndex)
+            listState.scrollToItem(0)
             initialScrollDone = true
         }
     }
@@ -500,10 +493,12 @@ fun DiscussionCommentList(
     LazyColumn(
         modifier = modifier,
         state = listState,
-        contentPadding = PaddingValues(bottom = 120.dp)
+        reverseLayout = true,
+        verticalArrangement = Arrangement.Top,
+        contentPadding = PaddingValues(bottom = 8.dp)
     ) {
         items(
-            items = comments,
+            items = newestFirst,
             key = { item ->
                 when (item) {
                     is DiscussionView.Comment -> item.id
