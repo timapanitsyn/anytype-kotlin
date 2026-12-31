@@ -217,8 +217,7 @@ internal fun BoardColumnContent(
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 8.dp + bottomClearance),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val labelKey = if (calendar) "board-label" else "board-label:${column.id}"
-        stickyHeader(key = labelKey, contentType = "label") { _ ->
+        stickyHeader(key = "board-label:${column.id}", contentType = "label") { _ ->
             val headerBounds = Modifier.onGloballyPositioned { coords ->
                 val board = boardCoordsProvider()
                 if (board != null && coords.isAttached) {
