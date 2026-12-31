@@ -54,21 +54,24 @@ class DataviewWeekHarnessTest {
         try {
             lateinit var fixture: DataviewWeekHarnessFragment
             scenario.onFragment { fixture = it }
-            awaitVisible(CURRENT_TASK)
+            tap(fixture, CURRENT_TASK)
 
             tap(fixture, Strings.string.dataview_calendar_previous_week)
-            awaitVisible(PREVIOUS_TASK)
+            tap(fixture, PREVIOUS_TASK)
 
             tap(fixture, Strings.string.dataview_calendar_next_week)
-            awaitVisible(CURRENT_TASK)
+            tap(fixture, CURRENT_TASK)
 
             tap(fixture, Strings.string.dataview_calendar_next_week)
-            awaitVisible(NEXT_TASK)
+            tap(fixture, NEXT_TASK)
 
             tap(fixture, Strings.string.dataview_calendar_today)
             awaitVisible(CURRENT_TASK)
 
-            scenario.onFragment { assertEquals(listOf(-1, 1, 1, 0), it.navigation) }
+            scenario.onFragment {
+                assertEquals(listOf(-1, 1, 1, 0), it.navigation)
+                assertEquals(listOf("layouts", "survey", "layouts", "ceiling"), it.openedCards)
+            }
             captureScreen()
         } finally {
             scenario.close()
@@ -286,6 +289,10 @@ class DataviewWeekHarnessTest {
     private fun tap(fixture: DataviewWeekHarnessFragment, labelId: Int) {
         val label = checkDataviewMain { fixture.board.context.getString(labelId) }
         // The icon may be a separate accessibility node inside the clickable toolbar button.
+        tap(fixture, label)
+    }
+
+    private fun tap(fixture: DataviewWeekHarnessFragment, label: String) {
         val bounds = awaitVisible(label)
         performDataviewNativeAction(fixture.board, GeneralClickAction(
             Tap.SINGLE,

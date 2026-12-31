@@ -31,6 +31,7 @@ import com.anytypeio.anytype.core_ui.R as CoreR
 class DataviewWeekHarnessFragment : Fragment() {
     lateinit var board: BoardViewWidget
     val navigation = mutableListOf<Int>()
+    val openedCards = mutableListOf<String>()
     private var firstDay = TODAY
     private var revision = 0
     private lateinit var model: Viewer.Board
@@ -48,6 +49,7 @@ class DataviewWeekHarnessFragment : Fragment() {
         }
         board = BoardViewWidget(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            onCardClick = { openedCards.add(it) }
             onWeekNavigate = { direction ->
                 navigation.add(direction)
                 firstDay = if (direction == 0) today.minusDays((today.dayOfWeek.value - 1).toLong())

@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.Orientation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
@@ -22,6 +23,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.LazyListPrefetchScope
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
+import androidx.compose.foundation.lazy.layout.NestedPrefetchScope
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -73,6 +78,14 @@ internal val COLUMN_WIDTH = 280.dp
 /** Room for the floating search and create buttons under the last card of a column. */
 internal val BOTTOM_CONTROLS_CLEARANCE = 88.dp
 
+/** A Week slot contains a whole vertical list. Lay it out when it enters the viewport. */
+@OptIn(ExperimentalFoundationApi::class)
+private object WeekRowPrefetchStrategy : LazyListPrefetchStrategy {
+    override fun LazyListPrefetchScope.onScroll(delta: Float, layoutInfo: LazyListLayoutInfo) = Unit
+    override fun LazyListPrefetchScope.onVisibleItemsUpdated(layoutInfo: LazyListLayoutInfo) = Unit
+    override fun NestedPrefetchScope.onNestedPrefetch(firstVisibleItemIndex: Int) = Unit
+}
+
 /**
  * Kanban board with drag-and-drop. Columns are laid out in a horizontally
  * scrolling [LazyRow]; long-pressing a card lifts it. Dropping it on another
@@ -80,6 +93,7 @@ internal val BOTTOM_CONTROLS_CLEARANCE = 88.dp
  * its own column reorders it ([onCardReordered]).
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 internal fun BoardScreen(
     board: Viewer.Board,
     onCardClick: (Id) -> Unit,
@@ -115,10 +129,10 @@ internal fun BoardScreen(
         scrollCoordinator?.inputGeneration ?: scrollStore.inputGeneration
     }
     val lazyRowState = remember(scrollKey) {
-        LazyListState(
-            if (savedRow == null) 0 else resolveBoardAnchor(savedRow, rowColumnKeys),
-            savedRow?.offset ?: 0
-        )
+        val index = if (savedRow == null) 0 else resolveBoardAnchor(savedRow, rowColumnKeys)
+        val offset = savedRow?.offset ?: 0
+        if (board.calendar != null) LazyListState(index, offset, WeekRowPrefetchStrategy)
+        else LazyListState(index, offset)
     }
     var rowRestored by remember(scrollKey) { mutableStateOf(savedRow == null || board.columns.isNotEmpty()) }
     val todayIndex = columnIds.indexOf(board.calendar?.today?.toString())
@@ -334,7 +348,9 @@ internal fun BoardScreen(
                                 // The list keeps the height of its content, up to the height of
                                 // the board: a long column runs edge to edge under the floating
                                 // buttons and the system bar, and reserves that strip inside.
-                                key(column.id) {
+                                // The outer Week item already owns the weekday slot. Keep
+                                // its layout alive as the date changes.
+                                key(if (board.calendar == null) column.id else rowColumnKeys[index]) {
                                     BoardColumnContent(
                                         column = column,
                                         calendar = board.calendar != null,

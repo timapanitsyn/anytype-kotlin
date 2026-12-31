@@ -23,6 +23,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
@@ -114,13 +115,14 @@ internal fun BoardColumnContent(
     val connection = if (coordinator != null) {
         rememberDataviewColumnScrollConnection(coordinator, viewerId, column.id, listState)
     } else null
-    val currentColumn by rememberUpdatedState(column)
+    // The old anchor reader runs on disposal, after a reused slot gets its new date.
+    val currentColumn by key(viewerId, column.id) { rememberUpdatedState(column) }
     val currentLoadMore by rememberUpdatedState(onColumnLoadMore)
     var restored by remember(viewerId, column.id) { mutableStateOf(initialResolved) }
     val restoreIds = remember(column.cards) { column.cards.map { it.objectId } }
     val clearancePx = with(LocalDensity.current) { bottomClearance.toPx() }
-    var listBounds by remember { mutableStateOf<Rect?>(null) }
-    var labelBottom by remember { mutableStateOf<Float?>(null) }
+    var listBounds by remember(viewerId, column.id) { mutableStateOf<Rect?>(null) }
+    var labelBottom by remember(viewerId, column.id) { mutableStateOf<Float?>(null) }
 
     // A long list runs under the floating controls, where a card is covered and neither
     // grabbable nor a drop target. A short list ends above them, so every card of it counts.
@@ -165,7 +167,7 @@ internal fun BoardColumnContent(
     // Loaded-count is the request generation. It re-arms after every page even if the
     // near-end predicate stays true, and layout changes can make it true without a drag.
     val canPaginate = rememberUpdatedState(column.hasLoadedRecords && column.cards.size < column.count)
-    val shouldPage by remember {
+    val shouldPage by remember(listState) {
         derivedStateOf {
             shouldLoadMore(
                 lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1,
@@ -176,7 +178,7 @@ internal fun BoardColumnContent(
         }
     }
     var requestedCount by remember(viewerId, column.id) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(shouldPage, column.cards.size, column.count) {
+    LaunchedEffect(listState, shouldPage, column.cards.size, column.count) {
         if (shouldPage && requestedCount != column.cards.size) {
             requestedCount = column.cards.size
             currentLoadMore(column.id)
@@ -210,7 +212,8 @@ internal fun BoardColumnContent(
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 8.dp + bottomClearance),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        stickyHeader(key = "board-label:${column.id}", contentType = "label") { _ ->
+        val labelKey = if (calendar) "board-label" else "board-label:${column.id}"
+        stickyHeader(key = labelKey, contentType = "label") { _ ->
             val headerBounds = Modifier.onGloballyPositioned { coords ->
                 val board = boardCoordsProvider()
                 if (board != null && coords.isAttached) {
