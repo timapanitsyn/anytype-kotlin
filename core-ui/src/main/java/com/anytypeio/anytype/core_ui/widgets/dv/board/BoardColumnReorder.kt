@@ -72,7 +72,12 @@ internal class BoardColumnDragState {
 
     fun move(delta: Offset, viewportWidth: Int, edge: Float) {
         pointer += delta
-        edgeDirection = edgeAutoScroll(pointer.x, viewportWidth, edge)
+        val edgeAtPointer = edgeAutoScroll(pointer.x, viewportWidth, edge)
+        edgeDirection = when {
+            delta.x * edgeAtPointer > 0f -> edgeAtPointer
+            delta.x == 0f && edgeDirection == edgeAtPointer -> edgeDirection
+            else -> 0
+        }
     }
 
     fun stop() {
@@ -197,7 +202,8 @@ internal fun BoardColumnDragFeedback(
 ) {
     val source = state.source ?: return
     val density = LocalDensity.current
-    val direction = state.edgeDirection * if (isRtl) -1 else 1
+    val physicalDirection = state.edgeDirection
+    val direction = physicalDirection * if (isRtl) -1 else 1
     val liveCanScroll by rememberUpdatedState(canScroll)
     LaunchedEffect(direction, horizontal) {
         if (direction == 0) return@LaunchedEffect
@@ -205,6 +211,7 @@ internal fun BoardColumnDragFeedback(
             var previous = withFrameNanos { it }
             while (state.source != null && liveCanScroll(direction)) {
                 val frame = withFrameNanos { it }
+                if (state.edgeDirection != physicalDirection) break
                 scrollBy(boardAutoScrollDistance(direction, density.density, frame - previous))
                 previous = frame
             }

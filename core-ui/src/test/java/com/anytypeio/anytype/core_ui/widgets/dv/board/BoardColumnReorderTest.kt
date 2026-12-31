@@ -1,5 +1,6 @@
 package com.anytypeio.anytype.core_ui.widgets.dv.board
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -31,6 +32,27 @@ class BoardColumnReorderTest {
 
         assertEquals(BoardColumnInsertion("c", before = true), columnInsertion(columns, measured, "e", 135f, true))
         assertEquals(BoardColumnInsertion("d", before = false), columnInsertion(columns, measured, "a", 25f, true))
+    }
+
+    @Test
+    fun `column auto scroll starts toward either physical edge and stops on reversal`() {
+        for (physicalEdge in listOf(-1, 1)) {
+            val state = BoardColumnDragState()
+            state.start("b", Offset(50f + physicalEdge * 45f, 20f))
+
+            state.move(Offset(-physicalEdge * 3f, 0f), 100, 20f)
+            assertEquals(0, state.edgeDirection)
+            state.move(Offset(0f, 1f), 100, 20f)
+            assertEquals(0, state.edgeDirection)
+
+            state.move(Offset(physicalEdge * 2f, 0f), 100, 20f)
+            assertEquals(physicalEdge, state.edgeDirection)
+            state.move(Offset.Zero, 100, 20f)
+            assertEquals(physicalEdge, state.edgeDirection)
+
+            state.move(Offset(-physicalEdge * 2f, 0f), 100, 20f)
+            assertEquals(0, state.edgeDirection)
+        }
     }
 
     @Test
