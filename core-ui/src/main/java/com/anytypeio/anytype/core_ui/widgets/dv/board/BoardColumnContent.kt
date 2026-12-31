@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReusableContent
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -102,7 +103,11 @@ internal fun BoardColumnContent(
     val restoreGeneration = remember(viewerId, column.id, scrollStore) {
         coordinator?.inputGeneration ?: scrollStore?.inputGeneration
     }
-    val initialIds = remember(viewerId, column.id) { column.cards.map { it.objectId } }
+    val restoreIds = remember(column.cards) { column.cards.map { it.objectId } }
+    val initialIds = remember(viewerId, column.id) { restoreIds }
+    val weekCardSlots = remember(viewerId, column.id, calendar, restoreIds.isEmpty()) {
+        if (calendar && restoreIds.isNotEmpty()) WeekCardSlots(restoreIds) else null
+    }
     val initialResolved = remember(viewerId, column.id) {
         boardAnchorResolved(saved, column)
     }
@@ -116,10 +121,9 @@ internal fun BoardColumnContent(
         rememberDataviewColumnScrollConnection(coordinator, viewerId, column.id, listState)
     } else null
     // The old anchor reader runs on disposal, after a reused slot gets its new date.
-    val currentColumn by key(viewerId, column.id) { rememberUpdatedState(column) }
+    val anchorCards by key(viewerId, column.id) { rememberUpdatedState(restoreIds to weekCardSlots) }
     val currentLoadMore by rememberUpdatedState(onColumnLoadMore)
     var restored by remember(viewerId, column.id) { mutableStateOf(initialResolved) }
-    val restoreIds = remember(column.cards) { column.cards.map { it.objectId } }
     val clearancePx = with(LocalDensity.current) { bottomClearance.toPx() }
     var listBounds by remember(viewerId, column.id) { mutableStateOf<Rect?>(null) }
     var labelBottom by remember(viewerId, column.id) { mutableStateOf<Float?>(null) }
@@ -136,9 +140,10 @@ internal fun BoardColumnContent(
         dragState.columnListStates[column.id] = listState
         if (connection != null) dragState.columnScrollConnections[column.id] = connection
         scrollStore?.register(viewerId, column.id) {
+            val (cardIds, cardSlots) = anchorCards
             if (!restored && saved != null &&
                 restoreGeneration == (coordinator?.inputGeneration ?: scrollStore?.inputGeneration)
-            ) saved else columnScrollAnchor(listState, currentColumn.cards.map { it.objectId })
+            ) saved else columnScrollAnchor(listState, cardIds, cardSlots)
         }
         onDispose {
             scrollStore?.unregister(viewerId, column.id)
@@ -242,8 +247,20 @@ internal fun BoardColumnContent(
                 }
             }
         }
-        items(column.cards, key = { "$BOARD_CARD_KEY_PREFIX${it.objectId}" }, contentType = { "card" }) { card ->
-            BoardCard(card, column.id, dragState, boardCoordsProvider, onCardClick)
+        items(
+            column.cards,
+            key = { weekCardSlots?.keyOf(it.objectId) ?: "$BOARD_CARD_KEY_PREFIX${it.objectId}" },
+            contentType = { "card" }
+        ) { card ->
+            if (weekCardSlots == null) {
+                BoardCard(card, column.id, dragState, boardCoordsProvider, onCardClick)
+            } else {
+                // A new record can reuse layout nodes. Its remembered values and input
+                // modifier state are reset before the slot displays that record.
+                ReusableContent(BoardCardPosition(column.id, card.objectId)) {
+                    BoardCard(card, column.id, dragState, boardCoordsProvider, onCardClick)
+                }
+            }
         }
         if (!canCreateObject && column.hasLoadedRecords && isColumnFullyLoaded(column.cards.size, column.count)) {
             item(key = "board-end:${column.id}", contentType = "insertion") {

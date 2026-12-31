@@ -181,15 +181,33 @@ internal class BoardScrollStore {
     }
 }
 
+/** First-batch slots are reusable across dates and stay with the same card within a date. */
+internal class WeekCardSlots(private val initialCardIds: List<String>) {
+    private val slotsById = initialCardIds.withIndex().associate { it.value to it.index }
+
+    fun keyOf(cardId: String): Any = slotsById[cardId] ?: "$BOARD_CARD_KEY_PREFIX$cardId"
+
+    fun cardIdAt(slot: Int): String? = initialCardIds.getOrNull(slot)
+}
+
 /** Ignore the sticky label when selecting the stable card anchor. */
-internal fun columnScrollAnchor(state: LazyListState, cardIds: List<String>): BoardScrollAnchor {
+internal fun columnScrollAnchor(
+    state: LazyListState,
+    cardIds: List<String>,
+    weekCardSlots: WeekCardSlots? = null
+): BoardScrollAnchor {
     if (state.firstVisibleItemIndex == 0) {
         return BoardScrollAnchor(null, cardIds.firstOrNull(), null, 0, state.firstVisibleItemScrollOffset)
     }
-    val visible = state.layoutInfo.visibleItemsInfo.firstOrNull {
-        (it.key as? String)?.removePrefix(BOARD_CARD_KEY_PREFIX) in cardIds
+    fun cardIdForKey(key: Any): String? = when (key) {
+        is Int -> weekCardSlots?.cardIdAt(key)
+        is String -> key.removePrefix(BOARD_CARD_KEY_PREFIX)
+        else -> null
     }
-    val cardId = (visible?.key as? String)?.removePrefix(BOARD_CARD_KEY_PREFIX)
+    val visible = state.layoutInfo.visibleItemsInfo.firstOrNull {
+        cardIdForKey(it.key) in cardIds
+    }
+    val cardId = visible?.let { cardIdForKey(it.key) }
     val index = cardIds.indexOf(cardId).takeIf { it >= 0 }
         ?: (state.firstVisibleItemIndex - 1).coerceIn(0, (cardIds.size - 1).coerceAtLeast(0))
     return BoardScrollAnchor(

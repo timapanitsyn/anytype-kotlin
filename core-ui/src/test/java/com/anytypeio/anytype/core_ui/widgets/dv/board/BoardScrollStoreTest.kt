@@ -103,6 +103,17 @@ class BoardScrollStoreTest {
     }
 
     @Test
+    fun `week card slots follow records through insertions and resolve against their date`() {
+        val monday = WeekCardSlots(listOf("monday-a", "monday-b"))
+        val nextMonday = WeekCardSlots(listOf("next-a", "next-b"))
+
+        assertEquals(listOf("board-card:new", 1, 0), listOf("new", "monday-b", "monday-a").map(monday::keyOf))
+        assertEquals(monday.keyOf("monday-b"), nextMonday.keyOf("next-b"))
+        assertEquals("monday-b", monday.cardIdAt(1))
+        assertEquals("next-b", nextMonday.cardIdAt(1))
+    }
+
+    @Test
     fun `saved payload bounds viewer and column counts`() {
         val store = BoardScrollStore()
         repeat(20) { viewer ->
