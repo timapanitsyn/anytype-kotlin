@@ -12,6 +12,22 @@ fun laneMembershipForJs(values: Array<String>, emptyId: String): Array<String> =
     laneMembership(values.asList(), emptyId).toTypedArray()
 
 @JsExport
+external interface RecordGroupJs {
+    var valueId: String
+    var sourceIndices: Array<Int>
+}
+
+@JsExport
+@JsName("planRecordGroups")
+fun planRecordGroupsForJs(valuesByRecord: Array<Array<String>>): Array<RecordGroupJs> =
+    planRecordGroups(valuesByRecord.map { it.asList() }).map { group ->
+        js("({})").unsafeCast<RecordGroupJs>().apply {
+            valueId = group.valueId
+            sourceIndices = group.sourceIndices.toTypedArray()
+        }
+    }.toTypedArray()
+
+@JsExport
 @JsName("firstCardColor")
 fun firstCardColorForJs(colors: Array<String>): String? = firstCardColor(colors.asList())
 
